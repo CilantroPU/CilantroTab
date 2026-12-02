@@ -252,11 +252,9 @@ function groupsOf() {
 }
 
 function renderGroups() {
-  const q = $("#groupSearch").value.trim().toLowerCase();
   const box = $("#groupList");
   box.innerHTML = "";
   for (const g of groupsOf()) {
-    if (q && !g.toLowerCase().includes(q)) continue;
     const a = document.createElement("a");
     a.className = "nav-item" + (filter.type === "group" && filter.group === g ? " active" : "");
     a.innerHTML = `<span class="ic">#</span>${esc(g)}<span class="cnt">${taps.filter(e => e.group === g).length}</span>`;
@@ -277,7 +275,6 @@ function syncNav() {
 document.querySelectorAll(".nav-item[data-filter]").forEach(a => {
   a.addEventListener("click", () => { filter = { type: a.dataset.filter, group: "" }; syncNav(); renderTaps(); });
 });
-$("#groupSearch").addEventListener("input", () => { renderGroups(); renderTaps(); });
 $("#btnRefresh").addEventListener("click", async () => {
   refreshTaps(); refreshKernel();
   try { await api("/api/updates/check", { method: "POST", body: "{}" }); } catch (e) { /* 静默 */ }
@@ -392,7 +389,6 @@ function fmtOpened(ts) {
 
 function shownTaps() {
   const q = $("#search").value.trim().toLowerCase();
-  const gq = $("#groupSearch").value.trim().toLowerCase();
   const hit = (e, s) => e.name.toLowerCase().includes(s) ||
     (e.group || "").toLowerCase().includes(s) ||
     (e.note || "").toLowerCase().includes(s) ||
@@ -402,7 +398,6 @@ function shownTaps() {
     if (filter.type === "open" && !e.running) return false;
     if (filter.type === "group" && e.group !== filter.group) return false;
     if (q && !hit(e, q)) return false;
-    if (gq && !hit(e, gq)) return false;
     return true;
   });
 }
