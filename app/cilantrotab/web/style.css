@@ -188,6 +188,14 @@ button { font: inherit; cursor: pointer; }
 .update-item.err { background: rgba(229,83,75,.12); border-color: rgba(229,83,75,.45); }
 .update-item.warn { background: rgba(224,166,63,.12); border-color: rgba(224,166,63,.55); }
 html[data-theme="light"] .update-item button { color: var(--accent2); }
+.update-item { position: relative; }
+.update-item > span.grow { padding-right: 14px; }
+.update-item button.upd-x {
+  position: absolute; top: 3px; right: 5px; width: auto;
+  border: none; background: none; padding: 2px 4px;
+  color: var(--muted); font-size: 15px; line-height: 1; font-weight: 400; cursor: pointer;
+}
+.update-item button.upd-x:hover { color: var(--text); }
 
 /* ---------------- 主区域 ---------------- */
 .main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 2px 2px 0; }

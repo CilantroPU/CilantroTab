@@ -288,12 +288,25 @@ $("#btnRefresh").addEventListener("click", async () => {
 let sbDoneVersion = "";
 let sbLatest = "";
 let sbLatestSize = 0;
+function updDismissMap() { try { return JSON.parse(localStorage.getItem("ct-upd-dismiss") || "{}") || {}; } catch (e) { return {}; } }
+function updX(kind, version) {
+  const x = document.createElement("button");
+  x.className = "upd-x";
+  x.textContent = "×";
+  x.title = t("updDismissTip");
+  x.addEventListener("click", () => {
+    const m = updDismissMap(); m[kind] = version;
+    try { localStorage.setItem("ct-upd-dismiss", JSON.stringify(m)); } catch (e) { /* 忽略 */ }
+    refreshUpdates();
+  });
+  return x;
+}
 async function refreshUpdates() {
   let u;
   try { u = await api("/api/updates"); } catch (e) { return; }
   const box = $("#updateBox");
   box.innerHTML = "";
-  if (u.chromium.available) {
+  if (u.chromium.available && updDismissMap().chromium !== u.chromium.latest) {
     const d = document.createElement("div");
     const bad = !!u.chromium.known_bad;
     d.className = "update-item" + (bad ? " warn" : "");
@@ -319,12 +332,13 @@ async function refreshUpdates() {
       } catch (e) { toast(e.message, 4500); b.disabled = false; }
     });
     d.appendChild(b);
+    d.appendChild(updX("chromium", u.chromium.latest));
     box.appendChild(d);
   }
   sbLatest = u.singbox.latest || "";
   sbLatestSize = u.singbox.size || 0;
   const sbState = u.singbox.state || { status: "idle" };
-  if (u.singbox.available || sbState.status === "error") {
+  if ((u.singbox.available && updDismissMap().singbox !== sbLatest) || sbState.status === "error") {
     const d = document.createElement("div");
     d.className = "update-item" + (sbState.status === "error" ? " err" : "");
     if (sbState.status === "error") {
@@ -341,10 +355,11 @@ async function refreshUpdates() {
         catch (e) { toast(e.message, 4500); b.disabled = false; }
       });
       d.appendChild(b);
+      d.appendChild(updX("singbox", sbLatest));
     }
     box.appendChild(d);
   }
-  if (u.app && u.app.available) {
+  if (u.app && u.app.available && updDismissMap().app !== u.app.latest) {
     const d = document.createElement("div");
     d.className = "update-item";
     d.innerHTML = `<span class="grow">${esc(t("appUpdateAvail"))} <b>${esc(u.app.latest)}</b><br><span class="muted">${esc(t("officialVer", { v: u.app.current }))}</span></span>`;
@@ -355,6 +370,7 @@ async function refreshUpdates() {
       catch (e) { toast(e.message, 4500); }
     });
     d.appendChild(b);
+    d.appendChild(updX("app", u.app.latest));
     box.appendChild(d);
   }
   if (sbState.status === "done" && sbDoneVersion !== sbState.version) {
