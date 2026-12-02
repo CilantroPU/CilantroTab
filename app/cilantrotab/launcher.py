@@ -98,14 +98,24 @@ def build_args(tap: dict, exe: str, proxy_port: int | None) -> list[str]:
     return args
 
 
-def _apply_dnt_pref(tap_id: str, tap: dict) -> None:
-    """Do Not Track 三态：把 enable_do_not_track 写进档案的 Preferences（启动前）。
+def _accept_chain(lang: str) -> str:
+    """语言偏好链：本体 + 母语回退（非英语时）+ en-US + en，去重保序。"""
+    parts: list[str] = []
+    base = lang.split("-")[0]
+    for cand in (lang, base if base not in ("en", lang) else "", "en-US", "en"):
+        if cand and cand not in parts:
+            parts.append(cand)
+    return ",".join(parts)
 
-    default=不动档案；on/off=写入对应布尔值。与已有配置合并，写坏不挡启动。
+
+def _apply_launch_prefs(tap_id: str, tap: dict) -> None:
+    """启动前把两项偏好写进档案 Preferences（与已有配置合并，写坏不挡启动）：
+
+    - Do Not Track 三态 -> enable_do_not_track（default 时不动这一项）；
+    - 语言 -> intl.accept_languages 链。内核语言包不全（例如没有 en-SG 的
+      pak，--lang 会被回退成别的英语变体），而 navigator.language 以此
+      偏好为准——写了它，冷门地区语言也能报得对。
     """
-    mode = tap.get("dnt") or "default"
-    if mode not in ("on", "off"):
-        return
     try:
         import json
         prefs_path = store.profile_dir(tap_id) / "Default" / "Preferences"
@@ -117,9 +127,26 @@ def _apply_dnt_pref(tap_id: str, tap: dict) -> None:
                     prefs = {}
             except (OSError, ValueError):
                 prefs = {}
-        if prefs.get("enable_do_not_track") is (mode == "on"):
+        changed = False
+        mode = tap.get("dnt") or "default"
+        if mode in ("on", "off") and prefs.get("enable_do_not_track") is not (mode == "on"):
+            prefs["enable_do_not_track"] = (mode == "on")
+            changed = True
+        lang = str(tap.get("language") or "").strip()
+        if lang:
+            chain = _accept_chain(lang)
+            intl = prefs.get("intl")
+            if not isinstance(intl, dict):
+                intl = {}
+            # 两个键都要写：已有档案里内核会留 selected_languages（按 UI 语言
+            # 解析出的回退值），只写 accept_languages 会被它盖过去（实测）。
+            if intl.get("accept_languages") != chain or intl.get("selected_languages") != chain:
+                intl["accept_languages"] = chain
+                intl["selected_languages"] = chain
+                prefs["intl"] = intl
+                changed = True
+        if not changed:
             return
-        prefs["enable_do_not_track"] = (mode == "on")
         prefs_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = prefs_path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(prefs, ensure_ascii=False), encoding="utf-8")
@@ -183,7 +210,7 @@ class Launcher:
             first_open = not tap.get("last_opened") or not store.profile_dir(tap_id).exists()
             if self.ui_base and first_open:
                 args.append(f"{self.ui_base}/ip/{tap_id}")  # 起始页：指纹自检页
-            _apply_dnt_pref(tap_id, tap)
+            _apply_launch_prefs(tap_id, tap)
             # 导入环境带回的 Cookie 待注入：开调试口，启动后由后台线程写入
             pending = store.profile_dir(tap_id) / PENDING_COOKIES
             inject_port: int | None = None
