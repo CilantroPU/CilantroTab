@@ -2,6 +2,9 @@ v1.0.3
 - Language and timezone fields now carry full lists: 115 locales
   and the complete IANA timezone set (496 zones), both as
   type-to-filter comboboxes; any custom code can still be typed.
+- One search box only: the sidebar search is removed; the toolbar
+  search covers name, group, tags and note (its placeholder now
+  says so).
 
 v1.0.2
 - First public release. Versioning restarts here: the 0.x line
