@@ -1,0 +1,46 @@
+{
+ "exe_name": "chrome.exe",
+ "file": "ungoogled-chromium_148.0.7778.215-1.1_windows_x64.zip",
+ "name": "fingerprint-chromium",
+ "sha256": "9ef3f471b7a6641b4224532522b29141ce3746e27d55788d88e2fd951f362579",
+ "size": 189767686,
+ "sources": [
+  {
+   "name": "GitHub 直连",
+   "url": "https://github.com/adryfish/fingerprint-chromium/releases/download/148.0.7778.215/{file}"
+  },
+  {
+   "name": "公共镜像 gh-proxy",
+   "url": "https://gh-proxy.com/https://github.com/adryfish/fingerprint-chromium/releases/download/148.0.7778.215/{file}"
+  },
+  {
+   "name": "公共镜像 ghfast",
+   "url": "https://ghfast.top/https://github.com/adryfish/fingerprint-chromium/releases/download/148.0.7778.215/{file}"
+  }
+ ],
+ "version": "148.0.7778.215",
+ "kind": "zip",
+ "platforms": {
+  "windows": {
+   "file": "ungoogled-chromium_148.0.7778.215-1.1_windows_x64.zip",
+   "sha256": "9ef3f471b7a6641b4224532522b29141ce3746e27d55788d88e2fd951f362579",
+   "size": 189767686,
+   "exe_name": "chrome.exe",
+   "kind": "zip"
+  },
+  "macos": {
+   "file": "ungoogled-chromium_148.0.7778.215-1.1_macos.dmg",
+   "sha256": "b72f091e2e1a7583eed389c4b8e3534ed355e568af8c8bbf8fc30a25e23ca679",
+   "size": 140187500,
+   "exe_name": "Chromium",
+   "kind": "dmg"
+  },
+  "linux": {
+   "file": "ungoogled-chromium-148.0.7778.215-1-x86_64_linux.tar.xz",
+   "sha256": "70d239830332e5820aa34dfcb284161cac0429eee25da642830afe04bda717f4",
+   "size": 141269020,
+   "exe_name": "chrome",
+   "kind": "tar.xz"
+  }
+ }
+}
