@@ -42,7 +42,7 @@ An environment on an AnyTLS Los Angeles node, with "follow proxy" enabled — ti
 
 The built-in check page — exit, language and timezone all consistent:
 
-![Environment check page](docs/images/selfcheck-la-en.png)
+![Environment check page](docs/images/selfcheck-la.png)
 
 BrowserScan — fingerprint authenticity 100%, not detected as a proxy, not flagged as a bot:
 
