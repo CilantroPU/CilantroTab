@@ -76,14 +76,12 @@ html[data-theme="light"] .toolbar {
 html[data-theme="light"] input, html[data-theme="light"] select, html[data-theme="light"] textarea {
   background-color: #f8fafc;
 }
-html[data-theme="light"] #groupSearch { background-color: #ffffff; }
 html[data-theme="light"] input:focus, html[data-theme="light"] select:focus,
 html[data-theme="light"] textarea:focus,
 html[data-theme="light"] .toolbar input[type="search"]:focus {
   border-color: #10b981; outline: none;
   box-shadow: 0 0 0 3px rgba(16, 185, 129, .12);
 }
-html[data-theme="light"] #groupSearch:focus,
 html[data-theme="light"] .toolbar input[type="search"]:focus { background-color: #ffffff; }
 html[data-theme="light"] .fab-btn {
   background: #ffffff; border-color: #e4e8ee; color: #1e293b;
