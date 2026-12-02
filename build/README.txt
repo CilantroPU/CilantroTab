@@ -1,3 +1,8 @@
+v1.0.3
+- Language and timezone fields now carry full lists: 115 locales
+  and the complete IANA timezone set (496 zones), both as
+  type-to-filter comboboxes; any custom code can still be typed.
+
 v1.0.2
 - First public release. Versioning restarts here: the 0.x line
   was internal test iteration. From now on, when no version is
