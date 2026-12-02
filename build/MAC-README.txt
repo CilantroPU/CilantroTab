@@ -15,7 +15,7 @@ CilantroTab macOS 版使用说明
    - 或到 python.org 下载 macOS 官方安装包。
 3. 终端进入项目根目录，执行：bash build/build.sh
    （首次会联网装打包依赖，约 3-5 分钟。）
-4. 产物在 build/release/CilantroTab-mac-portable.zip。
+4. 成品在 build/release/CilantroTab-mac-portable.zip。
 
 怎么运行
 --------

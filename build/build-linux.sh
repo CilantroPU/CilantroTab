@@ -1,7 +1,7 @@
 #!/bin/bash
-# CilantroTab Linux 一键打包（产物架构 = 构建机架构；官方构建为 amd64）
+# CilantroTab Linux 一键打包（成品架构 = 构建机架构；官方构建为 amd64）
 # 用法：在项目根目录执行  bash build/build-linux.sh
-# 产物：build/release/CilantroTab-linux-portable.tar.gz（可执行文件 + portable.txt）
+# 成品：build/release/CilantroTab-linux-portable.tar.gz（可执行文件 + portable.txt）
 # 运行依赖：WebKitGTK（Debian/Ubuntu 系装 libwebkit2gtk-4.1-0）；缺库时程序会退回 Tk 桌面界面。
 set -euo pipefail
 
