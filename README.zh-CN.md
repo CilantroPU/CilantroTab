@@ -63,10 +63,12 @@ bash build/build-linux.sh
 
 ## 致谢
 
-感谢以下两个优秀开源项目：
+本项目引用了以下两个优秀开源项目：
 
 - [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)——每个环境运行的指纹浏览器内核
 - [sing-box](https://github.com/SagerNet/sing-box)——每个环境独立出口背后的代理核心
+
+没有它们打下的坚实基础，就没有 CilantroTab 的今天——在此向两个项目的作者与维护者们致以诚挚的谢意！
 
 ---
 
