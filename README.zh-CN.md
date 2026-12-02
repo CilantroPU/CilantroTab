@@ -45,7 +45,7 @@ bash build/build-linux.sh
 
 产物：`build/release/CilantroTab-linux-portable.tar.gz`。运行依赖 WebKitGTK（Debian/Ubuntu 系装 `libwebkit2gtk-4.1-0`），缺库时退回 Tk 桌面界面。
 
-**GitHub Actions**：推送 `v*` 标签即自动构建 Windows x64 与 Linux amd64 并挂到 Release；macOS 与 Linux ARM 可在 Actions 页手动触发自助构建（见 `.github/workflows/build.yml`）。
+**GitHub Actions**：macOS 与 Linux ARM 可在 Actions 页手动触发自助构建（见 `.github/workflows/build.yml`）。
 
 > 云端构建的安装包未做代码签名，Windows 首次运行可能出现 SmartScreen 提示，选「更多信息 → 仍要运行」即可。
 
