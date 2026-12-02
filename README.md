@@ -68,7 +68,7 @@ CilantroTab builds on these two excellent open-source projects:
 - [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium) — the fingerprint-resistant Chromium kernel every environment runs
 - [sing-box](https://github.com/SagerNet/sing-box) — the proxy core behind the per-environment exits
 
-CilantroTab would not exist without the solid foundation they provide — sincere thanks to their authors and maintainers!
+Sincere thanks to their authors and maintainers!
 
 ---
 
