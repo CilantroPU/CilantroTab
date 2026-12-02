@@ -5,6 +5,12 @@ v1.0.2
   (1.0.9 -> 1.1.0, 1.9.9 -> 2.0.0).
 - Update cards in the sidebar get a dismiss (x) button: closing
   one hides it for that version only; a newer version shows again.
+- Language reporting fix: the kernel ships no locale pack for
+  some regions (e.g. en-SG), so --lang silently fell back to
+  another English variant. The launcher now writes the language
+  preference chain into the profile before start, so the browser
+  reports exactly the configured language. The language field is
+  now a typeable combobox: pick a preset or type any code (pl-PL).
 
 v0.16.24
 - Local service port changed from 19300 to 60606 (internal
