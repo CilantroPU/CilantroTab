@@ -63,7 +63,7 @@ bash build/build-linux.sh
 
 ## 致谢
 
-站在两个优秀开源项目的肩膀上：
+感谢以下两个优秀开源项目：
 
 - [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)——每个环境运行的指纹浏览器内核
 - [sing-box](https://github.com/SagerNet/sing-box)——每个环境独立出口背后的代理核心
