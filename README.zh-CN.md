@@ -35,7 +35,7 @@ BrowserScan 检测——指纹真实度 100%，未识别为代理、未判定为
 build\build.bat
 ```
 
-产物：`build\release\CilantroTab-portable.zip`（绿色版）、`build\release\CilantroTab-Setup.exe`（安装版，需 Inno Setup 6）。
+成品：`build\release\CilantroTab-portable.zip`（绿色版）、`build\release\CilantroTab-Setup.exe`（安装版，需 Inno Setup 6）。
 
 **Linux**：
 
@@ -43,7 +43,7 @@ build\build.bat
 bash build/build-linux.sh
 ```
 
-产物：`build/release/CilantroTab-linux-portable.tar.gz`。运行依赖 WebKitGTK（Debian/Ubuntu 系装 `libwebkit2gtk-4.1-0`），缺库时退回 Tk 桌面界面。
+成品：`build/release/CilantroTab-linux-portable.tar.gz`。运行依赖 WebKitGTK（Debian/Ubuntu 系装 `libwebkit2gtk-4.1-0`），缺库时退回 Tk 桌面界面。
 
 **GitHub Actions**：macOS 与 Linux ARM 可在 Actions 页手动触发自助构建（见 `.github/workflows/build.yml`）。
 
