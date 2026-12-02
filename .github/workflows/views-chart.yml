@@ -1,0 +1,31 @@
+name: Repository views chart
+
+# 每天拉一次仓库流量（浏览量），更新 docs/views-chart*.svg 曲线图。
+# 需要在仓库 Settings → Secrets and variables → Actions 里添加：
+#   VIEWS_TOKEN —— 细粒度 PAT，仅本仓库，Administration 只读
+# （流量接口要求推送级权限，Actions 自带的 GITHUB_TOKEN 读不了，所以要单独的 PAT；
+#   提交图和数据用的是 GITHUB_TOKEN，与读流量分开。）
+on:
+  schedule:
+    - cron: "23 17 * * *" # 每天 17:23 UTC（北京次日 01:23）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  views:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch traffic and redraw chart
+        env:
+          VIEWS_TOKEN: ${{ secrets.VIEWS_TOKEN }}
+        run: python3 scripts/update_views.py
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/views-data.json docs/views-chart.svg docs/views-chart-dark.svg
+          git diff --cached --quiet || git commit -m "docs: update views chart"
+          git push

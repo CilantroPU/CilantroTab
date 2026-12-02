@@ -1,0 +1,116 @@
+name: build
+
+# 发布（打 v* 标签）：只构建 Windows x64 与 Linux amd64 两个成品。
+# ARM 用户（Apple 芯片 Mac / Linux ARM64）：在 Actions 页手动运行本工作流，
+# 选择 macos / linux-arm 自行构建，产物在该次运行的 Artifacts 里下载。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "要构建的平台"
+        type: choice
+        options: [all, windows, linux, macos, linux-arm]
+        default: all
+
+jobs:
+  build-windows:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build (portable zip + installer)
+        shell: cmd
+        run: build\build.bat
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CilantroTab-windows-x64
+          path: |
+            build/release/CilantroTab-portable.zip
+            build/release/CilantroTab-Setup.exe
+          if-no-files-found: warn
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/release/CilantroTab-portable.zip
+            build/release/CilantroTab-Setup.exe
+
+  build-linux:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build (portable tar.gz)
+        run: bash build/build-linux.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CilantroTab-linux-amd64
+          path: build/release/CilantroTab-linux-portable.tar.gz
+          if-no-files-found: warn
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/release/CilantroTab-linux-portable.tar.gz
+
+  build-macos:
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build (.app portable zip, Apple Silicon)
+        run: bash build/build.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CilantroTab-macos-arm64
+          path: build/release/CilantroTab-mac-portable.zip
+          if-no-files-found: warn
+
+  build-linux-arm:
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'linux-arm'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build (portable tar.gz, ARM64)
+        run: bash build/build-linux.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CilantroTab-linux-arm64
+          path: build/release/CilantroTab-linux-portable.tar.gz
+          if-no-files-found: warn
