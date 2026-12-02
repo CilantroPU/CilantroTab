@@ -63,10 +63,12 @@ Output: `build/release/CilantroTab-linux-portable.tar.gz`. Requires WebKitGTK at
 
 ## Acknowledgements
 
-Many thanks to these two excellent open-source projects:
+CilantroTab builds on these two excellent open-source projects:
 
 - [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium) — the fingerprint-resistant Chromium kernel every environment runs
 - [sing-box](https://github.com/SagerNet/sing-box) — the proxy core behind the per-environment exits
+
+CilantroTab would not exist without the solid foundation they provide — sincere thanks to their authors and maintainers!
 
 ---
 
