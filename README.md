@@ -61,6 +61,13 @@ Output: `build/release/CilantroTab-linux-portable.tar.gz`. Requires WebKitGTK at
 | `tests/` | Core logic self-tests: `python tests/test_core.py` |
 | `.github/` | GitHub Actions workflows for cloud builds |
 
+## Acknowledgements
+
+Built on the shoulders of two excellent open-source projects:
+
+- [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium) — the fingerprint-resistant Chromium kernel every environment runs
+- [sing-box](https://github.com/SagerNet/sing-box) — the proxy core behind the per-environment exits
+
 ---
 
 <a href="https://github.com/CilantroPU/CilantroTab/graphs/traffic">
