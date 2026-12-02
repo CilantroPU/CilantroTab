@@ -633,11 +633,7 @@ function openEditor(tap) {
   $("#f_platform").value = tap ? tap.platform : "windows";
   $("#f_platform_version").value = tap ? (tap.platform_version || "") : "";
   $("#f_brand").value = tap ? tap.brand : "Chrome";
-  const lv = tap ? (tap.language || "en-US") : "en-US";
-  const langKnown = [...$("#f_language").options].some((o) => o.value === lv);
-  $("#f_language").value = langKnown ? lv : "__custom__";
-  $("#f_language_custom").value = langKnown ? "" : lv;
-  $("#f_language_custom").classList.toggle("hidden", langKnown);
+  $("#f_language").value = tap ? (tap.language || "en-US") : "en-US";
   const tv = tap ? (tap.timezone || "America/New_York") : "America/New_York";
   const tzKnown = [...$("#f_timezone").options].some((o) => o.value === tv);
   $("#f_timezone").value = tzKnown ? tv : "__custom__";
@@ -673,9 +669,6 @@ $("#modal").addEventListener("click", (ev) => { if (ev.target === $("#modal")) $
 $("#f_timezone").addEventListener("change", () => {
   $("#f_timezone_custom").classList.toggle("hidden", $("#f_timezone").value !== "__custom__");
 });
-$("#f_language").addEventListener("change", () => {
-  $("#f_language_custom").classList.toggle("hidden", $("#f_language").value !== "__custom__");
-});
 $("#btnSeed").addEventListener("click", () => {
   $("#f_seed").value = Math.floor(10000000 + Math.random() * 89999999);
 });
@@ -700,7 +693,7 @@ document.querySelectorAll(".seg").forEach((seg) => {
 function setFollow(which, on) {
   const btn = document.getElementById(which === "lang" ? "f_lang_follow" : "f_tz_follow");
   const sel = document.getElementById(which === "lang" ? "f_language" : "f_timezone");
-  const custom = document.getElementById(which === "lang" ? "f_language_custom" : "f_timezone_custom");
+  const custom = which === "lang" ? null : document.getElementById("f_timezone_custom");
   if (btn) btn.classList.toggle("on", !!on);
   if (sel) sel.disabled = !!on;
   if (custom) custom.disabled = !!on;
@@ -765,7 +758,7 @@ $("#tapForm").addEventListener("submit", async (ev) => {
     platform: $("#f_platform").value,
     platform_version: $("#f_platform_version").value.trim(),
     brand: $("#f_brand").value,
-    language: $("#f_language").value === "__custom__" ? $("#f_language_custom").value.trim() : $("#f_language").value,
+    language: $("#f_language").value.trim() || "en-US",
     timezone: $("#f_timezone").value === "__custom__" ? $("#f_timezone_custom").value.trim() : $("#f_timezone").value,
     dpr: Number($("#f_dpr").value),
     window: $("#f_window").value.trim() || "maximized",
