@@ -634,11 +634,7 @@ function openEditor(tap) {
   $("#f_platform_version").value = tap ? (tap.platform_version || "") : "";
   $("#f_brand").value = tap ? tap.brand : "Chrome";
   $("#f_language").value = tap ? (tap.language || "en-US") : "en-US";
-  const tv = tap ? (tap.timezone || "America/New_York") : "America/New_York";
-  const tzKnown = [...$("#f_timezone").options].some((o) => o.value === tv);
-  $("#f_timezone").value = tzKnown ? tv : "__custom__";
-  $("#f_timezone_custom").value = tzKnown ? "" : tv;
-  $("#f_timezone_custom").classList.toggle("hidden", tzKnown);
+  $("#f_timezone").value = tap ? (tap.timezone || "America/New_York") : "America/New_York";
   $("#f_dpr").value = tap ? String(tap.dpr) : "1";
   $("#f_window").value = tap ? tap.window : "maximized";
   $("#f_proxy").value = tap ? (tap.proxy_link || "") : "";
@@ -666,9 +662,6 @@ function openEditor(tap) {
 $("#btnNew").addEventListener("click", () => openEditor(null));
 $("#btnCancel").addEventListener("click", () => $("#modal").classList.add("hidden"));
 $("#modal").addEventListener("click", (ev) => { if (ev.target === $("#modal")) $("#modal").classList.add("hidden"); });
-$("#f_timezone").addEventListener("change", () => {
-  $("#f_timezone_custom").classList.toggle("hidden", $("#f_timezone").value !== "__custom__");
-});
 $("#btnSeed").addEventListener("click", () => {
   $("#f_seed").value = Math.floor(10000000 + Math.random() * 89999999);
 });
@@ -693,10 +686,8 @@ document.querySelectorAll(".seg").forEach((seg) => {
 function setFollow(which, on) {
   const btn = document.getElementById(which === "lang" ? "f_lang_follow" : "f_tz_follow");
   const sel = document.getElementById(which === "lang" ? "f_language" : "f_timezone");
-  const custom = which === "lang" ? null : document.getElementById("f_timezone_custom");
   if (btn) btn.classList.toggle("on", !!on);
   if (sel) sel.disabled = !!on;
-  if (custom) custom.disabled = !!on;
 }
 function followOn(which) {
   const btn = document.getElementById(which === "lang" ? "f_lang_follow" : "f_tz_follow");
@@ -759,7 +750,7 @@ $("#tapForm").addEventListener("submit", async (ev) => {
     platform_version: $("#f_platform_version").value.trim(),
     brand: $("#f_brand").value,
     language: $("#f_language").value.trim() || "en-US",
-    timezone: $("#f_timezone").value === "__custom__" ? $("#f_timezone_custom").value.trim() : $("#f_timezone").value,
+    timezone: $("#f_timezone").value.trim() || "America/New_York",
     dpr: Number($("#f_dpr").value),
     window: $("#f_window").value.trim() || "maximized",
     proxy_link: $("#f_proxy").value.trim(),
