@@ -45,7 +45,7 @@ bash build/build-linux.sh
 
 Output: `build/release/CilantroTab-linux-portable.tar.gz`. Requires WebKitGTK at runtime (Debian/Ubuntu: `libwebkit2gtk-4.1-0`); without it the app falls back to the Tk desktop UI.
 
-**GitHub Actions**: pushing a `v*` tag builds Windows x64 and Linux amd64 automatically and attaches them to the Release. macOS and Linux ARM builds can be triggered manually from the Actions tab (see `.github/workflows/build.yml`).
+**GitHub Actions**: macOS and Linux ARM builds can be triggered manually from the Actions tab (see `.github/workflows/build.yml`).
 
 > Cloud-built binaries are unsigned; Windows SmartScreen may warn on first run — choose "More info → Run anyway".
 
