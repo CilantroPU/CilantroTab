@@ -61,6 +61,13 @@ bash build/build-linux.sh
 | `tests/` | 核心逻辑自测：`python tests/test_core.py` |
 | `.github/` | GitHub Actions 云端构建工作流 |
 
+## 致谢
+
+站在两个优秀开源项目的肩膀上：
+
+- [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)——每个环境运行的指纹浏览器内核
+- [sing-box](https://github.com/SagerNet/sing-box)——每个环境独立出口背后的代理核心
+
 ---
 
 <a href="https://github.com/CilantroPU/CilantroTab/graphs/traffic">
