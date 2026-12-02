@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CilantroTab</title>
+<link rel="icon" href="/static/logo.png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header id="titlebar" class="hidden pywebview-drag-region">
+  <div class="tb-left pywebview-drag-region"></div>
+  <div class="tb-brand pywebview-drag-region"><img src="/static/logo.png" alt=""><span>CilantroTab</span></div>
+  <div class="tb-btns">
+    <button id="tbMin" class="tb-btn" data-i18n-title="tbMin"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 12h16"/></svg></button>
+    <button id="tbMax" class="tb-btn" data-i18n-title="tbMax"></button>
+    <button id="tbClose" class="tb-btn tb-close" data-i18n-title="tbClose"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  </div>
+</header>
+<div class="layout">
+  <aside class="sidebar">
+    <input id="groupSearch" type="search" data-i18n-ph="searchGroups">
+    <nav class="nav">
+      <a class="nav-item active" data-filter="all"><span class="ic">☰</span><span data-i18n="navAll"></span></a>
+      <a class="nav-item" data-filter="fav"><span class="ic">☆</span><span data-i18n="navFav"></span></a>
+      <a class="nav-item" data-filter="open"><span class="ic">▸</span><span data-i18n="navOpen"></span></a>
+    </nav>
+    <div class="side-head">
+      <span data-i18n="groups"></span>
+      <span class="side-tools"><a id="btnRefresh" data-i18n-title="refresh">⟳</a></span>
+    </div>
+    <nav class="nav" id="groupList"></nav>
+    <div class="side-foot">
+      <div id="updateBox"></div>
+      <div id="kernelPill" class="pill warn" data-i18n="kernelChecking"></div>
+      <div id="singboxPill" class="pill warn" data-i18n="sbChecking"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section id="kernelBox" class="kernel-banner hidden">
+      <div class="kb-text">
+        <strong data-i18n="installKernel"></strong>
+      </div>
+      <div class="kb-actions">
+        <button id="btnDownload" class="primary" data-i18n="download"></button>
+        <label class="ghost-btn"><span data-i18n="importZip"></span><input id="importFile" type="file" accept=".zip,.dmg,.xz" hidden></label>
+      </div>
+      <div id="dlWrap" class="hidden">
+        <div class="progress"><div id="dlBar"></div></div>
+        <div id="dlText" class="muted small"></div>
+      </div>
+      <div id="kernelErr" class="error hidden"></div>
+    </section>
+
+    <section id="sbBox" class="kernel-banner hidden">
+      <div class="kb-text">
+        <strong data-i18n="installSingbox"></strong>
+      </div>
+      <div class="kb-actions">
+        <button id="btnSbDownload" class="primary" data-i18n="download"></button>
+        <label class="ghost-btn"><span data-i18n="importZip"></span><input id="sbImportFile" type="file" accept=".zip,.gz" hidden></label>
+      </div>
+      <div id="sbDlWrap" class="hidden">
+        <div class="progress"><div id="sbBar"></div></div>
+        <div id="sbDlText" class="muted small"></div>
+      </div>
+      <div id="sbErr" class="error hidden"></div>
+    </section>
+
+    <section class="toolbar">
+      <input id="search" type="search" data-i18n-ph="searchTaps">
+      <span class="spacer"></span>
+      <button id="btnOpenSel" class="primary big" disabled></button>
+      <button id="btnExport" class="big" disabled></button>
+      <button id="btnDeleteSel" class="big" disabled></button>
+      <label class="ghost-btn big"><span data-i18n="importTapBtn"></span><input id="tapImportFile" type="file" accept=".cttap,.ctenv" hidden></label>
+      <button id="btnNew" class="primary big" data-i18n="createTap"></button>
+    </section>
+
+    <section class="table">
+      <div class="thead">
+        <span class="c-check"><input type="checkbox" id="checkAll"></span>
+        <span class="c-tap" data-i18n="colTap"></span>
+        <span class="c-act"></span>
+        <span class="c-group" data-i18n="colGroup"></span>
+        <span class="c-proxy" data-i18n="colProxy"></span>
+        <span class="c-tags" data-i18n="colTags"></span>
+        <span class="c-note" data-i18n="colNote"></span>
+        <span class="c-ops"></span>
+      </div>
+      <div id="tapList"></div>
+      <p id="emptyHint" class="muted empty hidden" data-i18n="emptyHint"></p>
+    </section>
+
+    <footer class="footbar">
+      <span id="totalText"></span>
+      <span class="spacer"></span>
+      <span id="runText" class="muted"></span>
+    </footer>
+  </main>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-card">
+    <h2 id="modalTitle" data-i18n="modalNew"></h2>
+    <form id="tapForm">
+      <input type="hidden" id="f_id">
+      <div class="grid">
+        <label><span data-i18n="fName"></span><input id="f_name" required data-i18n-ph="phName"></label>
+        <label><span data-i18n="fGroup"></span><input id="f_group" list="groupOptions" data-i18n-ph="phGroup">
+          <datalist id="groupOptions"></datalist>
+        </label>
+        <label><span data-i18n="fTags"></span><input id="f_tags" data-i18n-ph="phTags"></label>
+        <label><span data-i18n="fNote"></span><input id="f_note" data-i18n-ph="phNote"></label>
+        <label><span data-i18n="fSeed"></span>
+          <span class="inline"><input id="f_seed" type="number" data-i18n-ph="phSeed"><button type="button" id="btnSeed" data-i18n="random"></button></span>
+        </label>
+        <label><span data-i18n="fPlatform"></span>
+          <select id="f_platform"><option>windows</option><option>macos</option><option>linux</option></select>
+        </label>
+        <label><span data-i18n="fPlatformVer"></span><input id="f_platform_version" data-i18n-ph="phPlatformVer"></label>
+        <label><span data-i18n="fBrand"></span>
+          <select id="f_brand"><option>Chrome</option><option>Edge</option><option>Opera</option><option>Vivaldi</option></select>
+        </label>
+        <label><span data-i18n="fLanguage"></span><span class="inline grow"><button type="button" id="f_lang_follow" class="follow-btn" data-i18n="followProxy"></button><select id="f_language">
+            <option value="zh-CN">简体中文 (zh-CN)</option>
+            <option value="zh-TW">繁體中文 (zh-TW)</option>
+            <option value="en-US">English US (en-US)</option>
+            <option value="en-GB">English UK (en-GB)</option>
+            <option value="en-SG">English SG (en-SG)</option>
+            <option value="ja-JP">日本語 (ja-JP)</option>
+            <option value="ko-KR">한국어 (ko-KR)</option>
+            <option value="de-DE">Deutsch (de-DE)</option>
+            <option value="fr-FR">Français (fr-FR)</option>
+            <option value="es-ES">Español (es-ES)</option>
+            <option value="pt-BR">Português BR (pt-BR)</option>
+            <option value="ru-RU">Русский (ru-RU)</option>
+            <option value="th-TH">ไทย (th-TH)</option>
+            <option value="vi-VN">Tiếng Việt (vi-VN)</option>
+            <option value="id-ID">Bahasa Indonesia (id-ID)</option>
+            <option value="ms-MY">Bahasa Melayu (ms-MY)</option>
+            <option value="it-IT">Italiano (it-IT)</option>
+            <option value="nl-NL">Nederlands (nl-NL)</option>
+            <option value="tr-TR">Türkçe (tr-TR)</option>
+            <option value="ar-SA">العربية (ar-SA)</option>
+            <option value="__custom__" data-i18n="fLangCustom"></option>
+          </select></span>
+          <input id="f_language_custom" class="hidden" placeholder="en-US">
+        </label>
+        <label><span data-i18n="fTimezone"></span><span class="inline grow"><button type="button" id="f_tz_follow" class="follow-btn" data-i18n="followProxy"></button><select id="f_timezone">
+            <optgroup data-i18n-label="tzGAsia">
+              <option value="Asia/Shanghai">Asia/Shanghai</option>
+              <option value="Asia/Hong_Kong">Asia/Hong_Kong</option>
+              <option value="Asia/Taipei">Asia/Taipei</option>
+              <option value="Asia/Singapore">Asia/Singapore</option>
+              <option value="Asia/Tokyo">Asia/Tokyo</option>
+              <option value="Asia/Seoul">Asia/Seoul</option>
+              <option value="Asia/Bangkok">Asia/Bangkok</option>
+              <option value="Asia/Jakarta">Asia/Jakarta</option>
+              <option value="Asia/Kuala_Lumpur">Asia/Kuala_Lumpur</option>
+              <option value="Asia/Manila">Asia/Manila</option>
+              <option value="Asia/Ho_Chi_Minh">Asia/Ho_Chi_Minh</option>
+              <option value="Asia/Kolkata">Asia/Kolkata</option>
+              <option value="Asia/Dubai">Asia/Dubai</option>
+            </optgroup>
+            <optgroup data-i18n-label="tzGEurope">
+              <option value="Europe/London">Europe/London</option>
+              <option value="Europe/Berlin">Europe/Berlin</option>
+              <option value="Europe/Paris">Europe/Paris</option>
+              <option value="Europe/Amsterdam">Europe/Amsterdam</option>
+              <option value="Europe/Istanbul">Europe/Istanbul</option>
+              <option value="Europe/Moscow">Europe/Moscow</option>
+            </optgroup>
+            <optgroup data-i18n-label="tzGAmericas">
+              <option value="America/New_York">America/New_York</option>
+              <option value="America/Chicago">America/Chicago</option>
+              <option value="America/Dtaper">America/Dtaper</option>
+              <option value="America/Los_Angeles">America/Los_Angeles</option>
+              <option value="America/Toronto">America/Toronto</option>
+              <option value="America/Vancouver">America/Vancouver</option>
+              <option value="America/Mexico_City">America/Mexico_City</option>
+              <option value="America/Sao_Paulo">America/Sao_Paulo</option>
+            </optgroup>
+            <optgroup data-i18n-label="tzGOceania">
+              <option value="Australia/Sydney">Australia/Sydney</option>
+              <option value="Pacific/Auckland">Pacific/Auckland</option>
+            </optgroup>
+            <optgroup data-i18n-label="tzGOther">
+              <option value="UTC">UTC</option>
+            </optgroup>
+            <option value="__custom__" data-i18n="tzCustom"></option>
+          </select></span>
+          <input id="f_timezone_custom" class="hidden" placeholder="Asia/Shanghai">
+        </label>
+        <label><span data-i18n="fDpr"></span>
+          <select id="f_dpr"><option value="1">1.0</option><option value="1.25">1.25</option><option value="1.5">1.5</option></select>
+        </label>
+        <label><span data-i18n="fWindow"></span><input id="f_window" data-i18n-ph="phWindow"></label>
+      </div>
+      <label class="full"><span data-i18n="fProxy"></span>
+        <span class="inline grow"><input id="f_proxy" placeholder="ss:// | vless:// | vmess:// | trojan:// | hy2:// | tuic:// | anytls:// | socks5:// | http://">
+        <button type="button" id="btnCheckProxy" data-i18n="test"></button></span>
+      </label>
+      <div id="proxyCheckMsg" class="small"></div>
+      <label class="full"><span data-i18n="fExtra"></span><input id="f_extra" data-i18n-ph="phExtra"></label>
+      <div class="adv full">
+        <button type="button" id="advToggle" class="adv-toggle">&gt;&gt;&gt;&nbsp;<span data-i18n="advTitle"></span>&nbsp;&lt;&lt;&lt;</button>
+        <div id="advBody" class="hidden">
+        <div class="adv-cols">
+          <div class="noise-box">
+            <div class="adv-label" data-i18n="noiseTitle"></div>
+            <label class="chk"><input type="checkbox" id="f_noise_webgl" checked> WebGL</label>
+            <label class="chk"><input type="checkbox" id="f_noise_canvas" checked> Canvas</label>
+            <label class="chk"><input type="checkbox" id="f_noise_audio" checked> AudioContext</label>
+            <label class="chk"><input type="checkbox" id="f_noise_clientrects" checked> ClientRects</label>
+            <label class="chk"><input type="checkbox" id="f_noise_font" checked> <span data-i18n="noiseFont"></span></label>
+            <label class="chk"><input type="checkbox" id="f_disable_webgpu"> <span data-i18n="webgpuOff"></span></label>
+            <div id="canvasWarn" class="small warn hidden" data-i18n="canvasWarn"></div>
+          </div>
+          <div class="adv-fields">
+            <div class="seg-row"><span class="seg-name" data-i18n="fCpu"></span>
+              <div class="seg" id="seg_cpu">
+                <button type="button" data-v="auto" data-i18n="cpuAuto"></button>
+                <button type="button" data-v="custom" data-i18n="cpuCustom"></button>
+              </div>
+              <select id="f_cpu_cores"><option>2</option><option>4</option><option>6</option><option>8</option><option>12</option><option>16</option><option>24</option><option>32</option></select>
+            </div>
+            <div class="seg-row"><span class="seg-name" data-i18n="fGpuAccel"></span>
+              <div class="seg" id="seg_gpu">
+                <button type="button" data-v="default" data-i18n="gpuSw"></button>
+                <button type="button" data-v="on" data-i18n="gpuHw"></button>
+              </div>
+            </div>
+            <div class="seg-row"><span class="seg-name" data-i18n="fDnt"></span>
+              <div class="seg" id="seg_dnt">
+                <button type="button" data-v="off" data-i18n="swOff"></button>
+                <button type="button" data-v="on" data-i18n="swOn"></button>
+              </div>
+            </div>
+            <div class="seg-row"><span class="seg-name" data-i18n="fWebrtc"></span>
+              <div class="seg" id="seg_webrtc">
+                <button type="button" data-v="default" data-i18n="optDefault"></button>
+                <button type="button" data-v="public" data-i18n="wrtcPublic"></button>
+                <button type="button" data-v="noudp" data-i18n="wrtcNoudp"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        </div>
+      </div>
+      <div class="row end">
+        <button type="button" id="btnCancel" data-i18n="cancel"></button>
+        <button type="submit" class="primary" data-i18n="save"></button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="fab-stack">
+  <button id="langToggle" class="fab-btn" aria-label="Language">EN</button>
+  <button id="themeToggle" class="theme-toggle fab-btn" data-i18n-title="themeTitle" aria-label="Theme"></button>
+</div>
+
+<div id="confirmModal" class="modal hidden">
+  <div class="modal-card confirm-card">
+    <h2 id="cfTitle"></h2>
+    <div id="cfBody" class="cf-body"></div>
+    <div class="row end">
+      <button id="cfCancel" type="button" data-i18n="cancel"></button>
+      <button id="cfOk" type="button" class="primary" data-i18n="ok"></button>
+    </div>
+  </div>
+</div>
+
+<div id="exportModal" class="modal hidden">
+  <div class="modal-card confirm-card">
+    <h2 data-i18n="exportTitle"></h2>
+    <div class="cf-body" data-i18n="exportBody"></div>
+    <div class="row end">
+      <button id="btnExportCancel" type="button" data-i18n="cancel"></button>
+      <button id="btnExportConfig" type="button" data-i18n="exportConfig"></button>
+      <button id="btnExportFull" type="button" class="primary" data-i18n="exportFull"></button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/i18n.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
