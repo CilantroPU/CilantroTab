@@ -1,4 +1,4 @@
-# CilantroTab
+# <img src="assets/icon.png" width="42" alt="CilantroTab logo"> CilantroTab
 
 English | [简体中文](README.zh-CN.md)
 
