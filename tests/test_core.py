@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+"""CilantroTab 核心逻辑自测：代理解析、sing-box 配置、存储、启动参数、内核清单。
+
+运行：python3 tests/test_core.py（不需要 pytest，纯断言脚本）
+"""
+import base64
+import json
+import os
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
+os.environ["CILANTROTAB_HOME"] = tempfile.mkdtemp(prefix="cilantrotab-test-")
+
+from cilantrotab import kernel as kernel_mod  # noqa: E402
+from cilantrotab import store  # noqa: E402
+from cilantrotab.launcher import build_args  # noqa: E402
+from cilantrotab.proxy import build_singbox_config, parse_proxy_link  # noqa: E402
+
+
+def b64(s: str) -> str:
+    return base64.urlsafe_b64encode(s.encode()).decode().rstrip("=")
+
+
+def test_ss():
+    link = f"ss://{b64('aes-256-gcm:pass123')}@1.2.3.4:8388#node"
+    out = parse_proxy_link(link)
+    assert out["type"] == "shadowsocks" and out["server"] == "1.2.3.4"
+    assert out["server_port"] == 8388 and out["method"] == "aes-256-gcm" and out["password"] == "pass123"
+    # ss2022 明文 userinfo
+    out2 = parse_proxy_link("ss://2022-blake3-aes-256-gcm:AAAAAAAAAAAAAAAAAAAAAA==@5.6.7.8:8389#x")
+    assert out2["method"].startswith("2022-") and out2["server"] == "5.6.7.8"
+
+
+def test_anytls():
+    out = parse_proxy_link("anytls://mypassword@at.example.com:8443?sni=at.example.com#AT")
+    assert out["type"] == "anytls" and out["password"] == "mypassword" and out["server_port"] == 8443
+    assert out["tls"]["server_name"] == "at.example.com"
+    # snell 已按用户要求移除：分享链接与 Surge 行都应明确报不支持
+    for gone in ("snell://a-very-long-psk-123456@sn.example.com:8388?version=6#S6",
+                 "x = snell, sn.example.com, 18252, psk=0123456789abcdef0123456789abcdef, version=6"):
+        try:
+            parse_proxy_link(gone)
+            raise AssertionError(f"snell should be removed: {gone}")
+        except ValueError:
+            pass
+
+
+def test_vless_reality():
+    link = ("vless://11111111-2222-3333-4444-555555555555@proxy.example.com:443"
+            "?security=reality&sni=www.example.com&fp=chrome&pbk=PUBKEY&sid=ab&type=tcp&flow=xtls-rprx-vision#r")
+    out = parse_proxy_link(link)
+    assert out["type"] == "vless" and out["flow"] == "xtls-rprx-vision"
+    assert out["tls"]["reality"]["public_key"] == "PUBKEY"
+    assert out["tls"]["utls"]["fingerprint"] == "chrome"
+
+
+def test_vmess():
+    cfg = {"v": "2", "ps": "n", "add": "vm.example.com", "port": "443",
+           "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "aid": "0", "scy": "auto",
+           "net": "ws", "host": "cdn.example.com", "path": "/ws", "tls": "tls", "sni": "vm.example.com"}
+    out = parse_proxy_link("vmess://" + b64(json.dumps(cfg)))
+    assert out["type"] == "vmess" and out["transport"]["type"] == "ws"
+    assert out["tls"]["server_name"] == "vm.example.com"
+
+
+def test_others():
+    t = parse_proxy_link("trojan://pw@tj.example.com:443?sni=tj.example.com&type=ws&path=/ws#t")
+    assert t["type"] == "trojan" and t["transport"]["type"] == "ws"
+    h = parse_proxy_link("hy2://pw@hy.example.com:8443?sni=hy.example.com&obfs=salamander&obfs-password=obpw#h")
+    assert h["type"] == "hysteria2" and h["obfs"]["password"] == "obpw"
+    tu = parse_proxy_link("tuic://11111111-2222-3333-4444-555555555555:pw@tu.example.com:8444?congestion_control=bbr&alpn=h3#t")
+    assert tu["type"] == "tuic" and tu["uuid"].startswith("1111")
+    s = parse_proxy_link("socks5://user:pass@198.51.100.10:1080")
+    assert s["type"] == "socks" and s["username"] == "user" and s["version"] == "5"
+    hp = parse_proxy_link("http://user:pass@198.51.100.10:8080")
+    assert hp["type"] == "http"
+
+
+def test_config():
+    out = parse_proxy_link("socks5://127.0.0.1:1080")
+    cfg = build_singbox_config(out, 18081)
+    assert cfg["inbounds"][0]["listen_port"] == 18081
+    assert cfg["route"]["final"] == "proxy"
+    assert cfg["dns"]["servers"][0]["detour"] == "proxy"
+    assert cfg["outbounds"][0]["tag"] == "proxy"
+
+
+def test_store():
+    e1 = store.create_tap({"name": "甲", "proxy_link": "socks5://u:p@1.1.1.1:1080"})
+    e2 = store.create_tap({"name": "乙", "tags": "美国, 店铺"})
+    assert e1["id"] != e2["id"] and e1["proxy_port"] != e2["proxy_port"]
+    assert e1["seed"] > 0
+    assert e2["tags"] == ["美国", "店铺"]
+    assert store.mask_proxy(e1["proxy_link"]) == "socks5://***@1.1.1.1:1080"
+    upd = store.update_tap(e1["id"], {"name": "甲改"})
+    assert upd["name"] == "甲改" and upd["proxy_port"] == e1["proxy_port"]
+    store.delete_tap(e2["id"])
+    assert store.get_tap(e2["id"]) is None
+
+
+def test_args():
+    tap = {"id": "tap-01", "seed": 12345678, "platform": "windows", "platform_version": "10",
+           "brand": "Chrome", "language": "en-US", "timezone": "America/New_York",
+           "dpr": 1.25, "window": "1280x800", "extra_flags": ""}
+    args = build_args(tap, "chrome.exe", 18081)
+    joined = " ".join(args)
+    assert "--fingerprint=12345678" in joined
+    assert "--fingerprint-platform=windows" in joined
+    assert "--proxy-server=socks5://127.0.0.1:18081" in joined
+    assert "--force-device-scale-factor=1.25" in joined
+    assert "--window-size=1280,800" in joined
+    args2 = build_args({**tap, "window": "maximized", "dpr": 1.0}, "chrome.exe", None)
+    assert "--start-maximized" in args2 and not any(a.startswith("--proxy-server") for a in args2)
+
+
+def test_manifest():
+    m = kernel_mod.load_manifest()
+    assert m["version"] == "148.0.7778.215"
+    assert len(m["sha256"]) == 64 and m["size"] == 189767686
+    srcs = kernel_mod.all_sources(m)
+    assert srcs and all("{file}" in s["url"] for s in srcs)
+
+
+def test_platform_entries():
+    m = kernel_mod.load_manifest()
+    plats = m["platforms"]
+    assert plats["windows"]["kind"] == "zip" and plats["windows"]["exe_name"] == "chrome.exe"
+    assert plats["macos"]["kind"] == "dmg" and plats["macos"]["file"].endswith(".dmg")
+    assert plats["linux"]["kind"] == "tar.xz" and plats["linux"]["exe_name"] == "chrome"
+    for key in ("windows", "macos", "linux"):
+        orig = kernel_mod.platform_key
+        kernel_mod.platform_key = lambda k=key: k
+        try:
+            e = kernel_mod.platform_entry(m)
+            assert e["file"] == plats[key]["file"] and e["sha256"] == plats[key]["sha256"]
+        finally:
+            kernel_mod.platform_key = orig
+    # 扁平旧清单原样返回（远程更新清单兼容）
+    flat = {"version": "1.0", "file": "x.zip", "sha256": "0" * 64, "size": 1}
+    assert kernel_mod.platform_entry(flat) is flat
+
+
+def test_tar_install():
+    import io
+    import tarfile
+    from pathlib import Path
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:xz") as t:
+        data = b"#!/bin/sh\necho fake chrome\n"
+        info = tarfile.TarInfo("ungoogled-chromium-fake/chrome")
+        info.size = len(data)
+        info.mode = 0o755
+        t.addfile(info, io.BytesIO(data))
+    pkg = Path(os.environ["CILANTROTAB_HOME"]) / "fake-kernel.tar.xz"
+    pkg.write_bytes(buf.getvalue())
+    km = kernel_mod.KernelManager()
+    exe = km._install_tar(pkg)
+    assert exe.is_file() and exe.name == "chrome"
+    assert kernel_mod.chrome_exe() == exe
+
+
+def test_singbox_extract():
+    import io
+    import tarfile
+    import zipfile
+    from pathlib import Path
+    from cilantrotab import updates
+    home = Path(os.environ["CILANTROTAB_HOME"])
+    payload = b"FAKE-SINGBOX-BINARY" * 10
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        info = tarfile.TarInfo("sing-box-1.14.7-linux-amd64/sing-box")
+        info.size = len(payload)
+        t.addfile(info, io.BytesIO(payload))
+    gz = home / "sb.tar.gz"
+    gz.write_bytes(buf.getvalue())
+    assert updates.extract_singbox_member(gz) == payload
+    zp = home / "sb.zip"
+    with zipfile.ZipFile(zp, "w") as z:
+        z.writestr("sing-box-1.14.7-windows-amd64/sing-box.exe", payload)
+    assert updates.extract_singbox_member(zp) == payload
+
+
+
+def test_advanced_settings_args():
+    base = {"id": "tap-t", "name": "t", "seed": 42, "platform": "windows", "language": "en-US",
+            "timezone": "UTC", "window": "1280x800", "dpr": 1.0, "brand": "Chrome",
+            "platform_version": "", "proxy_link": "", "extra_flags": ""}
+    tap = store.validate_tap(dict(base))
+    args = build_args(tap, "/bin/chrome", None)
+    assert not any(a.startswith("--disable-spoofing") for a in args), "全勾选不应出现 disable-spoofing"
+    assert "--disable-gpu" in args, "硬件加速默认应为软件渲染"
+    assert not any("hardware-concurrency" in a for a in args), "CPU 跟随种子不应指定核数"
+    tap2 = store.validate_tap(dict(base, noise_canvas=False, noise_audio=False,
+                                   cpu_cores=12, disable_webgpu=True, gpu_accel="on"))
+    args2 = build_args(tap2, "/bin/chrome", None)
+    assert "--disable-spoofing=canvas,audio" in args2, args2
+    assert "--fingerprint-hardware-concurrency=12" in args2
+    assert "--disable-features=WebGPU" in args2 and "--disable-unsafe-webgpu" in args2
+    assert "--disable-gpu" not in args2, "硬件加速开启不应带 disable-gpu"
+    tap3 = store.validate_tap(dict(base, noise_webgl=False, noise_clientrects=False,
+                                   noise_font=False))
+    args3 = build_args(tap3, "/bin/chrome", None)
+    assert "--disable-spoofing=gpu,clientrects,font" in args3, args3
+    bad = store.validate_tap(dict(base, cpu_cores=9999, gpu_accel="x", dnt="y"))
+    assert bad["cpu_cores"] == 0 and bad["gpu_accel"] == "default" and bad["dnt"] == "default"
+
+
+def test_transfer_config_roundtrip():
+    from cilantrotab import transfer
+    tap = store.create_tap({"name": "迁移测试", "seed": 42424242, "platform": "windows",
+                            "noise_canvas": False, "cpu_cores": 6})
+    pkg = transfer.export_package([tap["id"]], "config", lambda _id: False)
+    assert pkg.suffix == ".cttap" and pkg.is_file()
+    created = transfer.import_package(pkg)
+    assert len(created) == 1 and created[0]["id"] != tap["id"]
+    clone = store.get_tap(created[0]["id"])
+    assert clone["seed"] == 42424242 and clone["noise_canvas"] is False
+    assert clone["cpu_cores"] == 6 and clone["proxy_port"] != tap["proxy_port"]
+
+
+
+
+def test_transfer_legacy_ctenv_import():
+    # 旧 .ctenv 包（格式标记 cilantrotab-ctenv）必须仍可导入
+    import json
+    import zipfile
+    from cilantrotab import transfer
+    tap = store.create_tap({"name": "旧包测试", "seed": 777})
+    pkg = transfer.export_package([tap["id"]], "config", lambda _id: False)
+    legacy = pkg.with_suffix(".ctenv")
+    with zipfile.ZipFile(pkg) as zin:
+        items = {n: zin.read(n) for n in zin.namelist()}
+    man = json.loads(items["manifest.json"].decode("utf-8"))
+    man["format"] = "cilantrotab-ctenv"
+    items["manifest.json"] = json.dumps(man, ensure_ascii=False).encode("utf-8")
+    with zipfile.ZipFile(legacy, "w", zipfile.ZIP_DEFLATED) as zout:
+        for n, data in items.items():
+            zout.writestr(n, data)
+    created = transfer.import_package(legacy)
+    assert len(created) == 1
+    assert store.get_tap(created[0]["id"])["seed"] == 777
+
+def test_updates_gating():
+    import os
+    import tempfile
+    from cilantrotab import server as server_mod
+    from cilantrotab import updates
+    assert updates.chromium_known_bad("150.0.7871.186")
+    assert not updates.chromium_known_bad("148.0.7778.215")
+    assert not updates.chromium_known_bad("")
+    # 换一个全新家目录（未装内核）：有候选新版也不提示更新，但已知问题要标出
+    os.environ["CILANTROTAB_HOME"] = tempfile.mkdtemp(prefix="cilantrotab-fresh-")
+    app = server_mod.App()
+    app.update_candidates["chromium"] = {"version": "150.0.7871.186"}
+    view = app.updates_view()["chromium"]
+    assert view["installed"] is False and view["available"] is False, view
+    assert view["known_bad"] is True, view
+
+def test_webrtc_and_follow_fields():
+    from cilantrotab import launcher, store
+    base = {"id": "tap-w", "name": "w", "seed": 42, "proxy_link": ""}
+    t = store.validate_tap(dict(base, webrtc_policy="noudp"))
+    args = launcher.build_args(t, "/bin/chrome", None)
+    assert any("disable_non_proxied_udp" in a for a in args), args
+    t = store.validate_tap(dict(base, webrtc_policy="public"))
+    args = launcher.build_args(t, "/bin/chrome", None)
+    assert any("default_public_interface_only" in a for a in args), args
+    t = store.validate_tap(dict(base, webrtc_policy="bogus"))
+    assert t["webrtc_policy"] == "default"
+    args = launcher.build_args(t, "/bin/chrome", None)
+    assert not any("webrtc-ip-handling" in a for a in args)
+    # 跟随开关：布尔归一化
+    t = store.validate_tap(dict(base, lang_follow=1, tz_follow=""))
+    assert t["lang_follow"] is True and t["tz_follow"] is False
+    # gpu_accel 的 off 与 default 同效，归一化为 default
+    t = store.validate_tap(dict(base, gpu_accel="off"))
+    assert t["gpu_accel"] == "default"
+    print("test_webrtc_and_follow_fields PASS")
+
+
+if __name__ == "__main__":
+    test_webrtc_and_follow_fields()
+    for name, fn in sorted({k: v for k, v in globals().items() if k.startswith("test_")}.items()):
+        fn()
+        print(f"  ok {name}")
+    print("ALL PASS")
