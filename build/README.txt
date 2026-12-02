@@ -3,6 +3,8 @@ v1.0.2
   was internal test iteration. From now on, when no version is
   specified, bump the last segment by one, carrying at 10
   (1.0.9 -> 1.1.0, 1.9.9 -> 2.0.0).
+- Update cards in the sidebar get a dismiss (x) button: closing
+  one hides it for that version only; a newer version shows again.
 
 v0.16.24
 - Local service port changed from 19300 to 60606 (internal
