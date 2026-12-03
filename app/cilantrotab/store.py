@@ -63,6 +63,8 @@ DEFAULTS = {
     "webrtc_policy": "default",
     "lang_follow": False,
     "tz_follow": False,
+    "cdp_enabled": False,  # 启动时开放 CDP 调试端口（供自动化框架/Agent 接入）
+    "cdp_port": 0,  # 该环境的固定 CDP 端口：首次开启 CDP 启动时分配并记住，之后复用；0 = 未分配
 }
 
 
@@ -87,6 +89,64 @@ def _save_raw(taps: list[dict]) -> None:
     tmp = f.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(taps, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(f)
+
+
+# ------------------------------------------------------------ 环境编号
+# 编号是给人看、给 Agent 当称呼的固定序号：创建时分配，终身不变，
+# 删除后不复用。计数器独立存 tap-seq.json，只增不减——不按现存最大号
+# 推算，否则删掉最大号后下一个又会复用它。内部主键仍是 id 不变。
+
+def _seq_file() -> Path:
+    return paths.app_home() / "tap-seq.json"
+
+
+def _read_seq() -> int:
+    try:
+        return int(json.loads(_seq_file().read_text(encoding="utf-8")).get("seq") or 0)
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def _write_seq(n: int) -> None:
+    paths.ensure_dirs()
+    f = _seq_file()
+    tmp = f.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"seq": n}), encoding="utf-8")
+    tmp.replace(f)
+
+
+def _tap_num(e: dict) -> int:
+    try:
+        return int(e.get("num") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _ensure_nums(taps: list[dict]) -> bool:
+    """给缺编号的存量环境按创建顺序补号，并把计数器推到不低于现存最大号。
+    有变更返回 True（调用方负责落盘）。"""
+    seq = _read_seq()
+    changed = False
+    nxt = max([seq] + [_tap_num(e) for e in taps])
+    for e in sorted((e for e in taps if _tap_num(e) <= 0),
+                    key=lambda e: (int(e.get("created_at") or 0), str(e.get("id") or ""))):
+        nxt += 1
+        e["num"] = nxt
+        changed = True
+    if nxt != seq:
+        _write_seq(nxt)
+    return changed
+
+
+def get_tap_by_num(num: int) -> dict | None:
+    with _LOCK:
+        taps = _load_raw()
+        if _ensure_nums(taps):
+            _save_raw(taps)
+        for e in taps:
+            if _tap_num(e) == num and num > 0:
+                return e
+    return None
 
 
 def _port_free(port: int) -> bool:
@@ -126,7 +186,19 @@ def mask_proxy(link: str) -> str:
 def validate_tap(data: dict) -> dict:
     """校验并补全环境配置，返回规范化后的 dict。"""
     tap = dict(DEFAULTS)
-    tap.update({k: v for k, v in data.items() if k in DEFAULTS or k in ("id", "proxy_port", "created_at")})
+    tap.update({k: v for k, v in data.items() if k in DEFAULTS or k in ("id", "proxy_port", "created_at", "num")})
+    try:
+        tap["num"] = int(tap.get("num") or 0)
+    except (TypeError, ValueError):
+        tap["num"] = 0
+    if tap["num"] < 0:
+        tap["num"] = 0
+    try:
+        tap["cdp_port"] = int(tap.get("cdp_port") or 0)
+    except (TypeError, ValueError):
+        tap["cdp_port"] = 0
+    if not 0 <= tap["cdp_port"] <= 65535:
+        tap["cdp_port"] = 0
     if "platform" not in data:
         tap["platform"] = host_platform()
     tap["name"] = str(tap.get("name") or "").strip()
@@ -179,14 +251,17 @@ def validate_tap(data: dict) -> dict:
         tap["gpu_accel"] = "default"  # 与 default 同效（软件渲染），归一化
     tap["webrtc_policy"] = tap.get("webrtc_policy") \
         if tap.get("webrtc_policy") in ("default", "public", "noudp") else "default"
-    for k in ("lang_follow", "tz_follow"):
+    for k in ("lang_follow", "tz_follow", "cdp_enabled"):
         tap[k] = bool(tap.get(k, DEFAULTS[k]))
     return tap
 
 
 def list_taps() -> list[dict]:
     with _LOCK:
-        return _load_raw()
+        taps = _load_raw()
+        if _ensure_nums(taps):
+            _save_raw(taps)
+        return taps
 
 
 def get_tap(tap_id: str) -> dict | None:
@@ -200,7 +275,11 @@ def get_tap(tap_id: str) -> dict | None:
 def create_tap(data: dict) -> dict:
     with _LOCK:
         taps = _load_raw()
+        _ensure_nums(taps)
         tap = validate_tap(data)
+        seq = _read_seq() + 1
+        _write_seq(seq)
+        tap["num"] = seq
         n = len(taps) + 1
         tap_id = f"tap-{n:02d}"
         existing = {e.get("id") for e in taps}
@@ -228,6 +307,7 @@ def update_tap(tap_id: str, data: dict) -> dict:
                 merged["id"] = tap_id
                 merged["proxy_port"] = e.get("proxy_port")
                 merged["created_at"] = e.get("created_at")
+                merged["num"] = e.get("num")
                 taps[i] = validate_tap(merged)
                 _save_raw(taps)
                 return taps[i]

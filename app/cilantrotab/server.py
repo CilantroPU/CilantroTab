@@ -10,52 +10,196 @@ API：
   POST   /api/taps/export              {ids, mode} → 打包 .cttap；GET /api/exports/<文件名> 下载
   POST   /api/taps/import              （multipart 上传 .cttap，兼容旧 .ctenv，逐个生成新环境）
   POST   /api/proxy/check              {link, port?} → 解析 + sing-box check
+  GET    /api/api-token                POST /api/api-token {action} → 令牌管理
+环境视图带 exit（出口记录）、warnings（同代理/同出口提醒）、cdp（运行中且
+环境开了 CDP 时的调试地址）。「启用 API」开关关时外部 /api/* 一律 403；
+开时必须带 X-CT-Token 头（外部令牌），控制台页面用内部凭证不受开关影响。
 列表接口只回脱敏代理摘要；单环境详情才带原始链接（供编辑表单回填，仅本机）。
 """
 from __future__ import annotations
 
+import hmac
 import json
 import mimetypes
 import os
 import re
+import secrets as _secrets
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
-from . import paths, singbox, store, sysinfo, transfer, updates
+from . import paths, proxycache, singbox, store, sysinfo, transfer, updates
 from .kernel import KernelManager
 from .launcher import Launcher, LaunchError
 from .proxy import (COUNTRY_LOCALE, ProxyError, ProxyManager, geo_via_proxy,
-                    parse_proxy_link, test_connection)
+                    link_info, parse_proxy_link, test_connection)
+
+
+def probe_link(link: str, *, force: bool = False) -> dict | None:
+    """取一条代理的出口记录：有新鲜缓存直接用，否则真实拨测一次并落盘。
+
+    返回记录 dict（ok=False 表示拨测失败）；本地环境问题（如 sing-box 未
+    安装，stage=start）不落盘、返回 None，避免把环境问题记成代理坏账。"""
+    link = (link or "").strip()
+    if not link:
+        return None
+    rec = proxycache.get(link)
+    if rec is not None and not force and proxycache.is_fresh(rec):
+        rec["_from_cache"] = True
+        return rec
+    try:
+        info = link_info(link)
+    except ValueError as e:
+        rec = {"ok": False, "protocol": "", "encrypted": False,
+               "error": str(e)[:60], "checked_at": int(time.time()),
+               "source": "local"}
+        return proxycache.put(link, rec)
+    geo = geo_via_proxy(link)
+    if not geo.get("success"):
+        if geo.get("stage") == "start":
+            return None
+        rec = {"ok": False, "protocol": info["protocol"],
+               "encrypted": info["encrypted"],
+               "error": str(geo.get("error") or "拨测失败")[:60],
+               "checked_at": int(time.time()), "source": "local"}
+        return proxycache.put(link, rec)
+    rec = {"ok": True, "ip": geo.get("ip") or "", "country": geo.get("country") or "",
+           "region": geo.get("region") or "", "timezone": geo.get("timezone") or "",
+           "protocol": info["protocol"], "encrypted": info["encrypted"],
+           "checked_at": int(time.time()), "source": "local"}
+    return proxycache.put(link, rec)
+
+
+def compute_warnings(taps: list[dict], records: dict) -> dict:
+    """同代理/同出口检测（纯比对本地数据，不联网）。
+
+    返回 {tap_id: [warning,...]}，warning 含 type 与 with（涉及的环境名）：
+    same_link 链接完全相同 | same_exit 不同链接但实测出口 IP 相同 |
+    direct_shared 多个环境都没填代理、共用本机 IP。"""
+    by_link: dict[str, list[dict]] = {}
+    by_ip: dict[str, list[dict]] = {}
+    direct: list[dict] = []
+    for t in taps:
+        link = str(t.get("proxy_link") or "").strip()
+        if link:
+            by_link.setdefault(link, []).append(t)
+            rec = records.get(link)
+            if rec and rec.get("ok") and rec.get("ip"):
+                by_ip.setdefault(str(rec["ip"]), []).append(t)
+        else:
+            direct.append(t)
+    out: dict[str, list[dict]] = {}
+    for t in taps:
+        tid = str(t.get("id"))
+        link = str(t.get("proxy_link") or "").strip()
+        ws: list[dict] = []
+        if link:
+            same = [x for x in by_link.get(link, []) if x.get("id") != tid]
+            if same:
+                ws.append({"type": "same_link",
+                           "with": [str(x.get("name") or "") for x in same]})
+            rec = records.get(link)
+            if rec and rec.get("ok") and rec.get("ip"):
+                others = [x for x in by_ip.get(str(rec["ip"]), [])
+                          if x.get("id") != tid
+                          and str(x.get("proxy_link") or "").strip() != link]
+                if others:
+                    ws.append({"type": "same_exit", "ip": str(rec["ip"]),
+                               "with": [str(x.get("name") or "") for x in others]})
+        elif len(direct) > 1:
+            ws.append({"type": "direct_shared",
+                       "with": [str(x.get("name") or "") for x in direct
+                                if x.get("id") != tid]})
+        if ws:
+            out[tid] = ws
+    return out
 
 
 def _follow_patch(tap: dict):
-    """跟随代理解析：开了跟随且填了代理时，真实拨测一次出口地理信息，
-    返回 (要写回的字段, 跟随结果说明)。没开跟随返回 ({}, None)。"""
+    """跟随代理解析：开了跟随且填了代理时，取出口记录（有新鲜缓存免拨测，
+    否则真实拨测一次），返回 (要写回的字段, 跟随结果说明)。
+    没开跟随返回 ({}, None)。"""
     if not (tap.get("lang_follow") or tap.get("tz_follow")):
         return {}, None
-    if not str(tap.get("proxy_link") or "").strip():
+    link = str(tap.get("proxy_link") or "").strip()
+    if not link:
         return {}, {"failed": True, "error": "未填代理"}
-    geo = geo_via_proxy(str(tap.get("proxy_link") or ""))
-    if not geo.get("success"):
-        return {}, {"failed": True, "error": str(geo.get("error") or "解析失败")[:60]}
+    rec = probe_link(link)
+    if rec is None:
+        return {}, {"failed": True, "error": "本地代理组件未就绪"}
+    if not rec.get("ok"):
+        return {}, {"failed": True, "error": str(rec.get("error") or "解析失败")[:60]}
     patch = {}
-    if tap.get("tz_follow") and geo.get("timezone"):
-        patch["timezone"] = geo["timezone"]
+    if tap.get("tz_follow") and rec.get("timezone"):
+        patch["timezone"] = rec["timezone"]
     if tap.get("lang_follow"):
-        loc = COUNTRY_LOCALE.get(str(geo.get("country") or ""))
+        loc = COUNTRY_LOCALE.get(str(rec.get("country") or ""))
         if loc:
             patch["language"] = loc
-    info = {"applied": patch, "ip": geo.get("ip") or "",
-            "country": geo.get("country") or ""}
+    info = {"applied": patch, "ip": rec.get("ip") or "",
+            "country": rec.get("country") or "",
+            "cached": bool(rec.get("_from_cache"))}
     return patch, info
+
+
+# ------------------------------------------------------------ API 令牌
+def _api_settings_file() -> Path:
+    return paths.app_home() / "api_settings.json"
+
+
+def load_api_settings() -> dict:
+    """API 设置：api_enabled 是「启用 API」总开关（关 = 外部调用一律拒绝）；
+    token 是给外部程序 / Agent 的令牌（开关开时调用必须带它）；
+    internal 是控制台页面自己的内部凭证（不出现在界面上，页面请求靠它
+    穿过闸门，与开关状态无关）。旧版 {enabled, token} 自动迁移。"""
+    try:
+        data = json.loads(_api_settings_file().read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {"api_enabled": bool(data.get("api_enabled", data.get("enabled"))),
+                    "token": str(data.get("token") or ""),
+                    "internal": str(data.get("internal") or "")}
+    except (OSError, ValueError):
+        pass
+    return {"api_enabled": False, "token": "", "internal": ""}
+
+
+def ensure_api_settings() -> dict:
+    """启动时调用：外部令牌与内部凭证缺失则生成并落盘，保证随时可用。"""
+    s = load_api_settings()
+    changed = False
+    if not s["token"]:
+        s["token"] = new_api_token()
+        changed = True
+    if not s["internal"]:
+        s["internal"] = new_api_token()
+        changed = True
+    if changed:
+        save_api_settings(s)
+    return s
+
+
+def save_api_settings(s: dict) -> None:
+    paths.ensure_dirs()
+    f = _api_settings_file()
+    tmp = f.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(s, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(f)
+
+
+def new_api_token() -> str:
+    return _secrets.token_hex(16)
 
 
 class App:
     def __init__(self) -> None:
         paths.ensure_dirs()
+        try:
+            ensure_api_settings()
+        except Exception:  # noqa: BLE001 - 令牌文件异常不挡启动
+            pass
         self.kernel = KernelManager()
         self.proxy = ProxyManager()
         self.launcher = Launcher(self.proxy, self.kernel)
@@ -130,21 +274,56 @@ class App:
         }
 
     # ------------------------------------------------------------ taps
-    def tap_view(self, tap: dict, *, full: bool = False) -> dict:
+    def _warn_ctx(self) -> dict:
+        """同出口检测的上下文：全部环境对全部出口记录的警告映射。"""
+        return compute_warnings(store.list_taps(), proxycache.all_records())
+
+    def tap_view(self, tap: dict, *, full: bool = False,
+                 warn_ctx: dict | None = None) -> dict:
         v = dict(tap)
-        v["proxy_masked"] = store.mask_proxy(str(tap.get("proxy_link") or ""))
+        link = str(tap.get("proxy_link") or "").strip()
+        v["proxy_masked"] = store.mask_proxy(link)
         if not full:
             v.pop("proxy_link", None)
         v.update(self.launcher.runtime(tap["id"]))
+        rec = proxycache.get(link) if link else None
+        if rec is not None:
+            v["exit"] = {k: rec.get(k) for k in
+                         ("ok", "ip", "country", "region", "timezone", "protocol",
+                          "encrypted", "checked_at", "source", "error")}
+        else:
+            v["exit"] = None
+        ctx = warn_ctx if warn_ctx is not None else self._warn_ctx()
+        v["warnings"] = ctx.get(str(tap.get("id")), [])
         return v
 
     def list_taps(self) -> list[dict]:
-        return [self.tap_view(e) for e in store.list_taps()]
+        ctx = self._warn_ctx()
+        return [self.tap_view(e, warn_ctx=ctx) for e in store.list_taps()]
+
+    def ensure_probe(self, tap: dict) -> dict | None:
+        """保存/启动时顺带验代理：该环境的代理没有新鲜出口记录时拨测一次。"""
+        link = str(tap.get("proxy_link") or "").strip()
+        if not link:
+            return None
+        return probe_link(link)
 
     # ------------------------------------------------------------ kernel import
     def import_kernel_from_temp(self, tmp_path: Path) -> dict:
         exe = self.kernel.import_zip(tmp_path)
         return {"installed": True, "exe": str(exe)}
+
+
+def resolve_tap_ref(ref: str) -> str | None:
+    """把路径里的环境引用解析成内部 id：纯数字（或 #N）按环境编号查，
+    其余按 id 查。查不到返回 None。编号是固定序号，删后不复用，
+    所以拿编号寻址不会指错环境。"""
+    r = str(ref or "").strip()
+    if re.fullmatch(r"#?\d+", r):
+        tap = store.get_tap_by_num(int(r.lstrip("#")))
+        return tap["id"] if tap else None
+    tap = store.get_tap(r)
+    return tap["id"] if tap else None
 
 
 def _read_multipart_file(handler: BaseHTTPRequestHandler) -> Path:
@@ -236,6 +415,45 @@ def make_handler(app: App):
         def _err(self, code: int, msg: str) -> None:
             self._json(code, {"ok": False, "error": msg})
 
+        def _auth_check(self, path: str):
+            """API 闸门。返回 None 表示放行，否则返回 (状态码, 提示)。
+            控制台页面用内部凭证（internal）调用，与「启用 API」开关无关；
+            外部程序 / Agent 用界面上显示的令牌：开关关 → 一律 403 并提示
+            去开开关；开关开 → 没带对令牌 401 并提示去向用户索取。
+            健康检查与主题同步豁免（边框层要用、低敏感）。"""
+            if not path.startswith("/api/"):
+                return None
+            if path in ("/api/health", "/api/ui-theme"):
+                return None
+            s = load_api_settings()
+            given = self.headers.get("X-CT-Token") or ""
+            if not given:
+                from urllib.parse import parse_qs, urlsplit as _us
+                given = (parse_qs(_us(self.path).query).get("token") or [""])[0]
+            if s["internal"] and hmac.compare_digest(given, s["internal"]):
+                self._auth_kind = "internal"
+                return None
+            if s["token"] and hmac.compare_digest(given, s["token"]):
+                self._auth_kind = "external"
+                if s["api_enabled"]:
+                    return None
+                return (403, "CilantroTab 本地 API 未启用：请让用户在主界面侧栏"
+                             "「本地 API（Agent 接入）」打开「启用 API」开关。"
+                             " The API is disabled: ask the user to turn on the"
+                             " API switch in CilantroTab's sidebar (Local API).")
+            self._auth_kind = ""
+            if not s["api_enabled"]:
+                return (403, "CilantroTab 本地 API 未启用：请让用户在主界面侧栏"
+                             "「本地 API（Agent 接入）」打开「启用 API」开关，"
+                             "并把令牌提供给你。 The API is disabled: ask the user"
+                             " to turn on the API switch in CilantroTab's sidebar"
+                             " (Local API) and give you the token.")
+            return (401, "API 令牌无效或缺失：请向用户索取 CilantroTab 侧栏"
+                         "「本地 API」里显示的令牌，并在请求头带上 X-CT-Token。"
+                         " Invalid or missing token: ask the user for the token"
+                         " shown in CilantroTab's sidebar and send it as the"
+                         " X-CT-Token header.")
+
         def _cache_body(self) -> None:
             """先把请求体整段读走缓存。任何分支若不读 body，残留字节会污染
             keep-alive 连接上的下一个请求（曾导致 POST start 后紧跟的 GET
@@ -257,7 +475,10 @@ def make_handler(app: App):
 
         # ---------- routing
         def do_GET(self):
-            path = urlsplit(self.path).path
+            path = unquote(urlsplit(self.path).path)
+            gate = self._auth_check(path)
+            if gate is not None:
+                return self._err(gate[0], gate[1])
             try:
                 if path == "/api/health":
                     return self._ok({"app": "CilantroTab"})
@@ -276,6 +497,10 @@ def make_handler(app: App):
                     info["running"] = sum(1 for e in store.list_taps()
                                            if app.launcher.is_running(e["id"]))
                     return self._ok(info)
+                if path == "/api/api-token":
+                    s = load_api_settings()
+                    return self._ok({"enabled": s["api_enabled"],
+                                     "token_hint": ("…" + s["token"][-4:]) if s["token"] else ""})
                 m = re.match(r"^/ip/([\w-]+)$", path)
                 if m:
                     tap = store.get_tap(m.group(1))
@@ -299,9 +524,10 @@ def make_handler(app: App):
                     return
                 if path == "/api/taps":
                     return self._ok(app.list_taps())
-                m = re.match(r"^/api/taps/([\w-]+)$", path)
+                m = re.match(r"^/api/taps/([\w#-]+)$", path)
                 if m:
-                    tap = store.get_tap(m.group(1))
+                    rid = resolve_tap_ref(m.group(1))
+                    tap = store.get_tap(rid) if rid else None
                     if tap is None:
                         return self._err(404, "环境不存在")
                     return self._ok(app.tap_view(tap, full=True))
@@ -311,7 +537,10 @@ def make_handler(app: App):
 
         def do_POST(self):
             self._cache_body()
-            path = urlsplit(self.path).path
+            path = unquote(urlsplit(self.path).path)
+            gate = self._auth_check(path)
+            if gate is not None:
+                return self._err(gate[0], gate[1])
             try:
                 if path == "/api/ui-lang":
                     lang = str(self._body_json().get("lang") or "zh")
@@ -322,6 +551,26 @@ def make_handler(app: App):
                     if t in ("light", "dark"):
                         app.ui_theme = t
                     return self._ok({"theme": app.ui_theme})
+                if path == "/api/api-token":
+                    action = str(self._body_json().get("action") or "")
+                    s = load_api_settings()
+                    if action == "enable":
+                        if not s["token"]:
+                            s["token"] = new_api_token()
+                        s["api_enabled"] = True
+                    elif action == "disable":
+                        s["api_enabled"] = False
+                    elif action == "regen":
+                        s["token"] = new_api_token()
+                    elif action == "reveal":
+                        # 完整令牌只发给控制台自己（内部凭证持有者），供复制按钮用
+                        if getattr(self, "_auth_kind", "") != "internal":
+                            return self._err(403, "仅控制台可读取完整令牌")
+                        return self._ok({"enabled": s["api_enabled"], "token": s["token"]})
+                    else:
+                        return self._err(400, "action 只能是 enable / disable / regen / reveal")
+                    save_api_settings(s)
+                    return self._ok({"enabled": s["api_enabled"], "token": s["token"]})
                 if path == "/api/kernel/download":
                     started = app.kernel.start_download()
                     return self._ok({"started": started, **app.kernel.status()})
@@ -369,7 +618,7 @@ def make_handler(app: App):
                     body = self._body_json()
                     out_path = str(body.get("path") or "").strip()
                     pkg = transfer.export_package(
-                        [str(x) for x in body.get("ids") or []],
+                        [resolve_tap_ref(str(x)) or str(x) for x in body.get("ids") or []],
                         str(body.get("mode") or "config"),
                         app.launcher.is_running,
                         Path(out_path) if out_path else None)
@@ -377,8 +626,9 @@ def make_handler(app: App):
                 if path == "/api/taps/delete":
                     body = self._body_json()
                     deleted = []
-                    for tap_id in [str(x) for x in body.get("ids") or []]:
-                        if store.get_tap(tap_id) is None:
+                    for ref in [str(x) for x in body.get("ids") or []]:
+                        tap_id = resolve_tap_ref(ref)
+                        if tap_id is None:
                             continue
                         app.launcher.stop(tap_id)  # 运行中的先停再删
                         store.delete_tap(tap_id)
@@ -396,6 +646,7 @@ def make_handler(app: App):
                     patch, finfo = _follow_patch(tap)
                     if patch:
                         tap = store.update_tap(tap["id"], patch)
+                    app.ensure_probe(tap)
                     view = app.tap_view(tap)
                     if finfo is not None:
                         view = view | {"follow": finfo}
@@ -409,19 +660,41 @@ def make_handler(app: App):
                                      "server_port": outbound.get("server_port")})
                 if path == "/api/proxy/test":
                     body = self._body_json()
+                    link = str(body.get("link") or "")
                     try:
-                        outbound = parse_proxy_link(str(body.get("link") or ""))
+                        outbound = parse_proxy_link(link)
                     except ValueError as e:
                         return self._ok({"success": False, "stage": "parse", "error": str(e)[:60]})
                     result = test_connection(outbound)
                     result["type"] = outbound.get("type")
+                    if result.get("success"):
+                        # 手动测试的结果顺手刷新出口缓存，同代理检测跟着受益
+                        try:
+                            info = link_info(link)
+                            proxycache.put(link, {
+                                "ok": True, "ip": result.get("ip") or "",
+                                "country": result.get("country") or "",
+                                "region": result.get("region") or "",
+                                "timezone": result.get("timezone") or "",
+                                "protocol": info["protocol"],
+                                "encrypted": info["encrypted"],
+                                "checked_at": int(time.time()), "source": "local"})
+                        except ValueError:
+                            pass
                     return self._ok(result)
-                m = re.match(r"^/api/taps/([\w-]+)/(start|stop)$", path)
+                m = re.match(r"^/api/taps/([\w#-]+)/(start|stop)$", path)
                 if m:
-                    tap_id, action = m.group(1), m.group(2)
-                    if store.get_tap(tap_id) is None:
+                    tap_id, action = resolve_tap_ref(m.group(1)), m.group(2)
+                    tap0 = store.get_tap(tap_id) if tap_id else None
+                    if tap0 is None:
                         return self._err(404, "环境不存在")
                     rt = app.launcher.start(tap_id) if action == "start" else app.launcher.stop(tap_id)
+                    if action == "start":
+                        # 出口记录缺失/过期时后台补测，不挡启动响应
+                        link = str(tap0.get("proxy_link") or "").strip()
+                        if link and not proxycache.is_fresh(proxycache.get(link)):
+                            threading.Thread(target=probe_link, args=(link,),
+                                             daemon=True).start()
                     tap = store.get_tap(tap_id)
                     return self._ok(app.tap_view(tap) | rt)
                 return self._err(404, "接口不存在")
@@ -434,15 +707,22 @@ def make_handler(app: App):
 
         def do_PUT(self):
             self._cache_body()
-            path = urlsplit(self.path).path
+            path = unquote(urlsplit(self.path).path)
+            gate = self._auth_check(path)
+            if gate is not None:
+                return self._err(gate[0], gate[1])
             try:
-                m = re.match(r"^/api/taps/([\w-]+)$", path)
+                m = re.match(r"^/api/taps/([\w#-]+)$", path)
                 if not m:
                     return self._err(404, "接口不存在")
-                tap = store.update_tap(m.group(1), self._body_json())
+                rid = resolve_tap_ref(m.group(1))
+                if rid is None:
+                    return self._err(404, "环境不存在")
+                tap = store.update_tap(rid, self._body_json())
                 patch, finfo = _follow_patch(tap)
                 if patch:
                     tap = store.update_tap(tap["id"], patch)
+                app.ensure_probe(tap)
                 view = app.tap_view(tap)
                 if finfo is not None:
                     view = view | {"follow": finfo}
@@ -454,12 +734,17 @@ def make_handler(app: App):
 
         def do_DELETE(self):
             self._cache_body()
-            path = urlsplit(self.path).path
+            path = unquote(urlsplit(self.path).path)
+            gate = self._auth_check(path)
+            if gate is not None:
+                return self._err(gate[0], gate[1])
             try:
-                m = re.match(r"^/api/taps/([\w-]+)$", path)
+                m = re.match(r"^/api/taps/([\w#-]+)$", path)
                 if not m:
                     return self._err(404, "接口不存在")
-                tap_id = m.group(1)
+                tap_id = resolve_tap_ref(m.group(1))
+                if tap_id is None:
+                    return self._err(404, "环境不存在")
                 app.launcher.stop(tap_id)
                 store.delete_tap(tap_id)
                 return self._ok({"deleted": tap_id})
@@ -477,8 +762,22 @@ def make_handler(app: App):
             expect = {"name": tap.get("name", ""), "language": tap.get("language", ""),
                       "timezone": tap.get("timezone", ""), "platform": tap.get("platform", ""),
                       "brand": tap.get("brand", "")}
+            cdp = {"enabled": bool(tap.get("cdp_enabled")), "ws": "", "http": ""}
+            try:
+                info = (app.launcher.runtime(tap["id"]) or {}).get("cdp") or {}
+                if cdp["enabled"] and info.get("port"):
+                    for _ in range(12):  # ws 地址由后台线程回填，最多等 ~1.8 秒
+                        if info.get("ws"):
+                            break
+                        time.sleep(0.15)
+                        info = (app.launcher.runtime(tap["id"]) or {}).get("cdp") or {}
+                    cdp["ws"] = info.get("ws") or ""
+                    cdp["http"] = info.get("http") or ""
+            except Exception:  # noqa: BLE001
+                pass
             page = tpl.replace("__TAP_NAME__", html_mod.escape(str(tap.get("name", ""))))
             page = page.replace("__TAP_JSON__", json.dumps(expect, ensure_ascii=False))
+            page = page.replace("__CDP_JSON__", json.dumps(cdp, ensure_ascii=False))
             page = page.replace("__UI_LANG__", app.ui_lang)
             self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
 
@@ -497,9 +796,28 @@ def make_handler(app: App):
     return Handler
 
 
+def _backfill_exits() -> None:
+    """存量环境一次性补测：已有环境用到的代理若从没测过出口，后台并发
+    补齐记录（只补缺的，不重复拨测）。sing-box 未装时跳过。"""
+    try:
+        if paths.singbox_bin() is None:
+            return
+        links = {str(t.get("proxy_link") or "").strip()
+                 for t in store.list_taps()}
+        missing = [l for l in links if l and proxycache.get(l) is None]
+        if not missing:
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=3) as ex:
+            list(ex.map(probe_link, missing))
+    except Exception:  # noqa: BLE001 - 补测失败不影响服务启动
+        pass
+
+
 def serve(port: int = 60606) -> tuple[ThreadingHTTPServer, App]:
     app = App()
     app.launcher.ui_base = f"http://127.0.0.1:{port}"
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
     httpd.daemon_threads = True
+    threading.Thread(target=_backfill_exits, daemon=True).start()
     return httpd, app

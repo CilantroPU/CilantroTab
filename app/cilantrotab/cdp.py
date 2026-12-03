@@ -23,6 +23,24 @@ def free_port() -> int:
     return port
 
 
+def port_free(port: int) -> bool:
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def pick_port(want: int) -> int:
+    """优先用 want（环境的固定端口）；为 0 或已被占用时随机分配一个空闲口。"""
+    if want and 0 < want <= 65535 and port_free(want):
+        return want
+    return free_port()
+
+
 class CdpError(RuntimeError):
     pass
 

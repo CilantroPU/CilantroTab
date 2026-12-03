@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CilantroTab 本地 API 文档</title>
+<style>
+  body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0 auto; max-width: 880px;
+         padding: 28px 22px 60px; line-height: 1.65; color: #1c2733; background: #fbfcfd; }
+  h1 { font-size: 24px; } h2 { font-size: 18px; margin-top: 34px; border-bottom: 1px solid #dde4ea; padding-bottom: 6px; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 13px; }
+  pre { background: #f0f3f6; border: 1px solid #dde4ea; border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  th, td { border: 1px solid #dde4ea; padding: 6px 10px; text-align: left; font-size: 13.5px; vertical-align: top; }
+  th { background: #f0f3f6; }
+  .m { font-weight: 700; white-space: nowrap; }
+  .note { background: #fff8e6; border: 1px solid #ecd28a; border-radius: 8px; padding: 10px 14px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #141a20; color: #dbe4ec; } pre, th { background: #1d262f; }
+    pre, table, th, td, h2 { border-color: #33404d; } .note { background: #2b2413; border-color: #6b5518; }
+  }
+</style>
+</head>
+<body>
+<h1>CilantroTab 本地 API 文档</h1>
+<p>本地服务地址：<code>http://127.0.0.1:60606</code>（只绑本机回环地址，外网不可达）。
+所有接口返回 JSON：<code>{"ok": true, "data": ...}</code> 或 <code>{"ok": false, "error": "说明"}</code>。</p>
+
+<h2>鉴权（启用开关 + API 令牌）</h2>
+<p>本地 API 有一个总开关：客户端侧栏「本地 API（Agent 接入）」里的「启用 API」，<b>默认关闭</b>。
+关闭时，外部程序的 <code>/api/*</code> 调用一律被拒（返回 403，本文档页本身不受影响、随时可读）；
+请先让用户打开开关，并把侧栏里显示的令牌给你。开启后，除 <code>/api/health</code> 与
+<code>/api/ui-theme</code> 外，所有 <code>/api/*</code> 请求必须带请求头
+<code>X-CT-Token: &lt;令牌&gt;</code>（或 URL 参数 <code>?token=&lt;令牌&gt;</code>），
+没带或带错返回 401——这时向用户索取令牌即可，不要反复重试。</p>
+<table>
+  <tr><th>接口</th><th>说明</th></tr>
+  <tr><td><span class="m">GET</span> /api/api-token</td><td>查询令牌状态：<code>{enabled, token_hint}</code>（只回末 4 位提示）</td></tr>
+  <tr><td><span class="m">POST</span> /api/api-token</td><td>请求体 <code>{action: "enable" | "disable" | "regen"}</code>；enable/regen 返回完整令牌一次</td></tr>
+</table>
+<p class="note">令牌遗失的恢复办法：退出 CilantroTab，删除数据目录里的 <code>api_settings.json</code> 再启动，会重新生成令牌且开关回到关闭状态。</p>
+
+<h2>环境管理</h2>
+<p>接口里的 <code>&lt;id&gt;</code> 都可以用环境的<b>编号</b>代替（如 <code>/api/taps/3</code> 或 <code>/api/taps/%233</code>）。
+编号在创建时分配、终身不变、删除后不复用，拿编号寻址不会指错环境。</p>
+<table>
+  <tr><th>接口</th><th>说明</th></tr>
+  <tr><td><span class="m">GET</span> /api/taps</td><td>环境列表（代理链接脱敏）</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps</td><td>新建环境，请求体为环境字段（见下）</td></tr>
+  <tr><td><span class="m">GET</span> /api/taps/&lt;id&gt;</td><td>单个环境详情（含原始代理链接，仅本机）</td></tr>
+  <tr><td><span class="m">PUT</span> /api/taps/&lt;id&gt;</td><td>修改环境</td></tr>
+  <tr><td><span class="m">DELETE</span> /api/taps/&lt;id&gt;</td><td>删除环境（先停后删）</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/delete</td><td>批量删除：<code>{ids: [...]}</code></td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/start</td><td>启动环境，返回运行状态（开了 CDP 时含 cdp 地址）</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/stop</td><td>停止环境</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/export</td><td>导出 .cttap：<code>{ids: [...], mode: "config" | "full"}</code>，再 GET /api/exports/&lt;文件名&gt; 下载</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/import</td><td>multipart 上传 .cttap 文件导入</td></tr>
+  <tr><td><span class="m">POST</span> /api/proxy/check</td><td><code>{link}</code> 只解析+校验代理链接，不拨测</td></tr>
+  <tr><td><span class="m">POST</span> /api/proxy/test</td><td><code>{link}</code> 真实拨测一次，返回出口 IP/国家/时区，并刷新出口缓存</td></tr>
+</table>
+<p>环境常用字段：<code>name, group, tags, note, seed, platform, language, timezone,
+proxy_link, lang_follow, tz_follow, webrtc_policy (default|public|noudp),
+cdp_enabled (bool，是否开放 CDP 调试端口)</code>。环境视图还带 <code>num</code>（编号）与 <code>id</code>（内部 id）。</p>
+
+<h2>环境视图的附加字段</h2>
+<table>
+  <tr><th>字段</th><th>说明</th></tr>
+  <tr><td><code>exit</code></td><td>该环境代理的出口记录（没有记录时为 null）：
+    <code>{ok, ip, country, region, timezone, protocol, encrypted, checked_at, source, error}</code>。
+    <code>encrypted=false</code> 表示明文代理（HTTP / 裸 SOCKS），内容对节点运营方可见。
+    <code>source</code> 为 <code>local</code>（本机实测）或 <code>import</code>（随导出包带入，未在本机复测）。</td></tr>
+  <tr><td><code>warnings</code></td><td>同出口提醒数组，只提醒不拦截：
+    <code>same_link</code> 与其他环境共用同一条代理链接；
+    <code>same_exit</code> 不同链接但实测出口 IP 相同；
+    <code>direct_shared</code> 多个环境都没走代理、共用本机 IP。
+    每条带 <code>with</code>（涉及的环境名）。Agent 批量建环境后应检查此字段。</td></tr>
+  <tr><td><code>cdp</code></td><td>环境运行中且 <code>cdp_enabled</code> 为 true 时出现：
+    <code>{port, http, ws}</code>。ws 是浏览器级 WebSocket 调试地址，启动后短暂为 null，稍等或自行 GET <code>{http}/json/version</code> 取 <code>webSocketDebuggerUrl</code>。</td></tr>
+  <tr><td><code>follow</code></td><td>保存且开了跟随代理时出现：<code>{applied: {timezone?, language?}, ip, country, cached}</code> 或 <code>{failed: true, error}</code>。</td></tr>
+</table>
+
+<h2>用 CDP 接管页面（Playwright 示例）</h2>
+<pre>from playwright.sync_api import sync_playwright
+
+# 1) 先调 POST /api/taps/&lt;id&gt;/start 启动环境（该环境需 cdp_enabled=true）
+# 2) 从返回的 data.cdp.ws 拿浏览器 ws 地址，连上去接管
+with sync_playwright() as p:
+    browser = p.chromium.connect_over_cdp("ws://127.0.0.1:&lt;port&gt;/devtools/browser/&lt;id&gt;")
+    page = browser.contexts[0].pages[0]
+    page.goto("https://example.com")</pre>
+<p>端口按环境固定：首次开启 CDP 启动时随机分配一个，之后每次启动都复用同一端口（万一被别的程序占了，会自动换一个新端口并记住）；ws 地址里的路径部分每次启动仍会变，接入前先从启动响应或详情接口取最新 cdp.ws。</p>
+<p>注意：CDP 端口只绑 127.0.0.1 且无密码，本机任何程序都能连——只在需要自动化时
+给具体环境打开，用完的环境保持关闭。遇到验证码或二次验证时应停下来交还人工，不要绕过。</p>
+
+<h2>其他接口</h2>
+<table>
+  <tr><th>接口</th><th>说明</th></tr>
+  <tr><td><span class="m">GET</span> /api/health</td><td>健康检查（豁免令牌）</td></tr>
+  <tr><td><span class="m">GET</span> /api/kernel/status · /api/singbox/status · /api/system · /api/updates</td><td>内核 / sing-box / 系统 / 更新状态</td></tr>
+  <tr><td><span class="m">POST</span> /api/kernel/download · /api/kernel/import · /api/kernel/update</td><td>内核下载 / 导入 / 更新</td></tr>
+  <tr><td><span class="m">POST</span> /api/singbox/download · /api/singbox/import · /api/singbox/update</td><td>sing-box 下载 / 导入 / 更新</td></tr>
+</table>
+</body>
+</html>

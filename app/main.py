@@ -149,12 +149,52 @@ def _spawn_external_watchdog() -> None:
         pass
 
 
+def _work_area(win) -> tuple[int, int, int, int] | None:
+    """窗口所在显示器的工作区 (x, y, w, h)：屏幕去掉任务栏的部分。
+    系统最大化对无边框窗口会给整屏矩形、盖住任务栏，所以最大化要
+    自己贴工作区。取不到返回 None，调用方退回系统最大化。"""
+    if sys.platform != "win32" or win is None:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        native = getattr(win, "native", None)
+        hwnd = 0
+        if native is not None:
+            handle = native.Handle
+            hwnd = int(handle.ToInt64()) if hasattr(handle, "ToInt64") else int(handle)
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                        ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+        if hwnd:
+            hmon = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+            if hmon:
+                mi = MONITORINFO()
+                mi.cbSize = ctypes.sizeof(MONITORINFO)
+                if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                    r = mi.rcWork
+                    return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+        rect = wintypes.RECT()
+        if user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):  # SPI_GETWORKAREA
+            return (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 class _WindowApi:
     """自绘标题栏的窗口控制接口（页面 JS 通过 window.pywebview.api 调用）。"""
 
     def __init__(self) -> None:
         self.win = None
         self.maximized = False
+        self.allow_close = False
+        self.on_max_change = None
+        self._restore_rect = None
 
     def theme_changed(self, theme: str) -> None:
         """页面切换主题时写个标记文件，边框层进程据此重绘窗框颜色。"""
@@ -171,16 +211,87 @@ class _WindowApi:
             self.win.minimize()
 
     def toggle_maximize(self) -> dict:
-        if self.win:
+        """最大化 = 手动贴当前显示器的工作区（不盖任务栏）；还原 = 回
+        最大化前的矩形。手动尺寸不会触发系统的 maximized 事件，状态
+        同步（方角、边框层标记）在这里一并做。失败退回系统最大化。"""
+        if not self.win:
+            return {"maximized": self.maximized}
+        done = False
+        try:
             if self.maximized:
-                self.win.restore()
+                r = self._restore_rect
+                if r:
+                    self.win.resize(r[2], r[3])
+                    self.win.move(r[0], r[1])
+                    self.maximized = False
+                    done = True
             else:
-                self.win.maximize()
+                wa = _work_area(self.win)
+                if wa:
+                    try:
+                        self._restore_rect = (int(self.win.x), int(self.win.y),
+                                              int(self.win.width), int(self.win.height))
+                    except Exception:  # noqa: BLE001
+                        self._restore_rect = None
+                    self.win.resize(wa[2], wa[3])
+                    self.win.move(wa[0], wa[1])
+                    self.maximized = True
+                    done = True
+        except Exception:  # noqa: BLE001
+            done = False
+        if not done:
+            try:
+                if self.maximized:
+                    self.win.restore()
+                    self.maximized = False
+                else:
+                    self.win.maximize()
+                    self.maximized = True
+            except Exception:  # noqa: BLE001
+                pass
+        self._sync_max()
         return {"maximized": self.maximized}
+
+    def _sync_max(self) -> None:
+        """把最大化状态同步给页面（方角）和边框层进程（标记文件）。"""
+        try:
+            from cilantrotab import paths
+
+            (paths.logs_dir() / "maximized.txt").write_text(
+                "1" if self.maximized else "0", encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+        cb = self.on_max_change
+        if cb:
+            try:
+                cb(self.maximized)
+            except Exception:  # noqa: BLE001
+                pass
 
     def close(self) -> None:
         if self.win:
             self.win.destroy()
+
+    def quit_app(self) -> None:
+        """页面确认退出后调用：放行 closing 事件并销毁窗口，后续的
+        停环境/关服务由 _run_app_window 的 finally 统一收尾。"""
+        self.allow_close = True
+        if self.win:
+            self.win.destroy()
+
+    def open_local_page(self, url: str) -> bool:
+        """在系统默认浏览器里打开本机服务页面（如接口文档）。
+        只允许 127.0.0.1 / localhost 地址，防页面脚本拿它跳任意网址。"""
+        try:
+            u = str(url or "")
+            if not (u.startswith("http://127.0.0.1:")
+                    or u.startswith("http://localhost:")):
+                return False
+            import webbrowser
+
+            return bool(webbrowser.open(u))
+        except Exception:  # noqa: BLE001 - 打开失败由页面走 window.open 兜底
+            return False
 
     def pick_save_path(self, default_name: str = "export.cttap") -> str:
         """导出环境包时让用户自选保存位置（系统保存框）；取消或失败返回空串。"""
@@ -449,7 +560,7 @@ def _find_main_window() -> int:
 _FRAME_HANDLE = None  # 边框层互斥体句柄（边框层进程内保持）
 
 
-def _frame_process(home_s: str, port_s: str = "60606") -> int:
+def _frame_process(home_s: str, port_s: str = "60606", parent_s: str = "0") -> int:
     """边框层进程本体（独立进程）：影子系统式的做法——把圆角窗框和
     阴影画成一张逐像素 alpha 位图，用 UpdateLayeredWindow 盖在内容
     窗口上。位图外圈透明（桌面透出）、边框带不透明（盖住内容窗口的
@@ -529,7 +640,9 @@ def _frame_process(home_s: str, port_s: str = "60606") -> int:
                  "last_seen": time.time(),
                  "hook": None, "hook_cb": None, "hook_main": 0,
                  "hook_rect": None, "rendered": None, "last_change": 0.0,
-                 "cache": {"dark": None, "light": None}, "cache_size": None}
+                 "cache": {"dark": None, "light": None}, "cache_size": None,
+                 "parent": int(parent_s) if str(parent_s).isdigit() else 0,
+                 "parent_at": 0.0, "maxflag": False, "max_at": 0.0}
 
         # 框色跟主题走本地服务这条线：页面每次 applyTheme 都把主题报给
         # 服务，边框层从服务读——同一个数据源，不猜、不采样、不落后。
@@ -669,6 +782,25 @@ def _frame_process(home_s: str, port_s: str = "60606") -> int:
 
         def _tick(sender, e):
             try:
+                # 父进程（主程序）不在了就自退，不留残留进程
+                if state["parent"]:
+                    now0 = time.time()
+                    if now0 - state["parent_at"] > 1.0:
+                        state["parent_at"] = now0
+                        if not _pid_alive(state["parent"]):
+                            timer.Stop()
+                            form.Close()
+                            return
+                # 最大化标记（主程序手动贴工作区时系统 IsZoomed 不成立，
+                # 靠标记文件同步：最大化时边框层同样要藏起来）
+                now1 = time.time()
+                if now1 - state["max_at"] > 0.25:
+                    state["max_at"] = now1
+                    try:
+                        state["maxflag"] = (Path(home_s) / "logs" / "maximized.txt") \
+                            .read_text(encoding="utf-8").strip() == "1"
+                    except OSError:
+                        state["maxflag"] = False
                 main = state["main"]
                 if main and not user32.IsWindow(main):
                     main = 0
@@ -689,7 +821,7 @@ def _frame_process(home_s: str, port_s: str = "60606") -> int:
                 state["last_seen"] = time.time()
                 _ensure_hook(main)
                 if user32.IsIconic(main) or user32.IsZoomed(main) \
-                        or not user32.IsWindowVisible(main):
+                        or state["maxflag"] or not user32.IsWindowVisible(main):
                     _hide()
                     state["rect"] = None
                     state["rendered"] = None
@@ -744,19 +876,21 @@ def _frame_process(home_s: str, port_s: str = "60606") -> int:
     return 0
 
 
-def _spawn_frame(port: int = 60606) -> None:
-    """拉起边框层进程（仅 Windows）；已有边框层在岗时新进程自退。"""
+def _spawn_frame(port: int = 60606):
+    """拉起边框层进程（仅 Windows）；已有边框层在岗时新进程自退。
+    返回 Popen 句柄供主程序退出时收尾；失败返回 None。"""
     if sys.platform != "win32":
-        return
+        return None
     try:
         from cilantrotab import paths
 
-        cmd = _relaunch_cmd() + ["--frame", str(paths.app_home()), str(port)]
-        subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL,
-                         creationflags=subprocess.CREATE_NO_WINDOW)
+        cmd = _relaunch_cmd() + ["--frame", str(paths.app_home()), str(port),
+                                 str(os.getpid())]
+        return subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
     except Exception:  # noqa: BLE001
-        pass
+        return None
 
 _SINGLE_HANDLE = None  # 单实例句柄（互斥体/文件锁），保持存活到进程结束
 
@@ -921,7 +1055,7 @@ def _splash_process(parent_pid_s: str, home_s: str) -> int:
         form.Controls.Add(title)
 
         status = Label()
-        status.Text = "正在启动 · Starting"
+        status.Text = "加载资源中....."
         status.Font = Drawing.Font("Segoe UI", 10)
         status.ForeColor = Drawing.Color.FromArgb(157, 184, 164)
         status.AutoSize = False
@@ -1020,9 +1154,21 @@ def _run_app_window(port: int) -> int:
     _slog("app-window: serve ok")
     _spawn_external_watchdog()
     splash = _spawn_splash()
-    _spawn_frame(port)
+    try:  # 最大化标记复位，防上次运行的残留让边框层误判
+        (paths.logs_dir() / "maximized.txt").write_text("0", encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+    frame = _spawn_frame(port)
     atexit.register(app.launcher.stop_all)
     url = f"http://127.0.0.1:{port}/"
+    try:
+        _api_s = server.load_api_settings()
+        if _api_s.get("internal"):
+            # 控制台内部凭证经 URL fragment 交给页面（fragment 不发往服务端），
+            # 页面据此给自己的 API 请求带凭证头；它与给 Agent 的外部令牌是两把
+            url += "#t=" + _api_s["internal"]
+    except Exception:  # noqa: BLE001 - 读令牌失败不挡启动
+        pass
     t = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True)
     t.start()
     try:
@@ -1052,13 +1198,11 @@ def _run_app_window(port: int) -> int:
 
         def _on_maximized() -> None:
             api.maximized = True
-            _set_max_class(True)
-            _apply_content_frame(win, True)
+            api._sync_max()
 
         def _on_restored() -> None:
             api.maximized = False
-            _set_max_class(False)
-            _apply_content_frame(win, False)
+            api._sync_max()
 
         def _on_resized(*_args) -> None:
             if not api.maximized:
@@ -1069,6 +1213,27 @@ def _run_app_window(port: int) -> int:
             win.events.restored += _on_restored
             win.events.resized += _on_resized
         except Exception:  # noqa: BLE001 - 事件名随 pywebview 版本差异，失败不影响使用
+            pass
+        # 手动最大化不走系统事件，状态同步走这个回调（方角 + 区域裁剪）
+        api.on_max_change = lambda m: (_set_max_class(m), _apply_content_frame(win, m))
+
+        def _on_closing(*_args):
+            # 原生关闭（Alt+F4 等）先拦下，让页面走自己的退出确认弹窗；
+            # 页面确认后调 quit_app 放行（allow_close）。evaluate_js 不能
+            # 在事件回调里同步调（v0.11.3 教训），丢到线程里。
+            if api.allow_close:
+                return True
+
+            def work() -> None:
+                try:
+                    win.evaluate_js("window.ctRequestClose && window.ctRequestClose()")
+                except Exception:  # noqa: BLE001
+                    pass
+            threading.Thread(target=work, daemon=True).start()
+            return False
+        try:
+            win.events.closing += _on_closing
+        except Exception:  # noqa: BLE001
             pass
 
         shown = {"done": False}
@@ -1123,6 +1288,11 @@ def _run_app_window(port: int) -> int:
                 splash.terminate()
             except Exception:  # noqa: BLE001
                 pass
+        if frame is not None:
+            try:
+                frame.terminate()
+            except Exception:  # noqa: BLE001
+                pass
         app.launcher.stop_all()
         httpd.shutdown()
     return 0
@@ -1154,7 +1324,9 @@ def main() -> int:
     if len(sys.argv) > 3 and sys.argv[1] == "--splash":
         return _splash_process(sys.argv[2], sys.argv[3])
     if len(sys.argv) > 2 and sys.argv[1] == "--frame":
-        return _frame_process(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "60606")
+        return _frame_process(sys.argv[2],
+                              sys.argv[3] if len(sys.argv) > 3 else "60606",
+                              sys.argv[4] if len(sys.argv) > 4 else "0")
     ap = argparse.ArgumentParser(description="CilantroTab 本地多环境指纹浏览器")
     ap.add_argument("--gui", action="store_true", help="Tk 桌面界面")
     ap.add_argument("--port", type=int, default=60606)

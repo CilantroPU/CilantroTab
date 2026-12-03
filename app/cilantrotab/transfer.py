@@ -20,7 +20,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import __version__, cdp, kernel as kernel_mod, paths, store
+from . import __version__, cdp, kernel as kernel_mod, paths, proxycache, store
 
 FORMAT = "cilantrotab-cttap"
 LEGACY_FORMATS = {"cilantrotab-ctenv"}  # 旧格式标记，导入时认
@@ -31,7 +31,7 @@ CAPTURE_EXTRA_ARGS: list[str] = []  # 测试台注入用（如 --no-sandbox）�
 _EXCLUDE_DIRS = {"Cache", "Code Cache", "GPUCache", "DawnCache",
                  "GrShaderCache", "ShaderCache", "BrowserMetrics"}
 _EXCLUDE_FILES = {"SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile"}
-_CONFIG_DROP = {"id", "proxy_port", "last_opened", "created_at"}
+_CONFIG_DROP = {"id", "proxy_port", "last_opened", "created_at", "cdp_port"}
 
 
 class TransferError(RuntimeError):
@@ -127,6 +127,14 @@ def export_package(tap_ids: list[str], mode: str, is_running,
         for i, tap in enumerate(taps):
             key = f"e{i + 1}"
             entry = {"key": key, "config": _export_config(tap), "has_profile": False}
+            # 出口记录随包走：换机导入后恢复进缓存，同出口检测不用重测
+            link = str(tap.get("proxy_link") or "").strip()
+            if link:
+                rec = proxycache.get(link)
+                if rec is not None:
+                    entry["exit"] = {k: rec.get(k) for k in
+                                     ("ok", "ip", "country", "region", "timezone",
+                                      "protocol", "encrypted", "checked_at", "error")}
             if mode == "full":
                 profile = store.profile_dir(tap["id"])
                 if profile.is_dir():
@@ -167,6 +175,10 @@ def import_package(pkg_path: Path) -> list[dict]:
             config = dict(entry.get("config") or {})
             tap = store.create_tap(config)
             new_id = tap["id"]
+            rec = entry.get("exit")
+            link = str(config.get("proxy_link") or "").strip()
+            if isinstance(rec, dict) and link:
+                proxycache.put_import(link, rec)
             if entry.get("has_profile"):
                 key = entry.get("key") or ""
                 prefix = f"profiles/{key}/"

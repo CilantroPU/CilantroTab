@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CilantroTab Local API Documentation</title>
+<style>
+  body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; margin: 0 auto; max-width: 880px;
+         padding: 28px 22px 60px; line-height: 1.65; color: #1c2733; background: #fbfcfd; }
+  h1 { font-size: 24px; } h2 { font-size: 18px; margin-top: 34px; border-bottom: 1px solid #dde4ea; padding-bottom: 6px; }
+  code, pre { font-family: Consolas, "Courier New", monospace; font-size: 13px; }
+  pre { background: #f0f3f6; border: 1px solid #dde4ea; border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+  th, td { border: 1px solid #dde4ea; padding: 6px 10px; text-align: left; font-size: 13.5px; vertical-align: top; }
+  th { background: #f0f3f6; }
+  .m { font-weight: 700; white-space: nowrap; }
+  .note { background: #fff8e6; border: 1px solid #ecd28a; border-radius: 8px; padding: 10px 14px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #141a20; color: #dbe4ec; } pre, th { background: #1d262f; }
+    pre, table, th, td, h2 { border-color: #33404d; } .note { background: #2b2413; border-color: #6b5518; }
+  }
+</style>
+</head>
+<body>
+<h1>CilantroTab Local API Documentation</h1>
+<p>Local service address: <code>http://127.0.0.1:60606</code> (bound to loopback only, not reachable from the network).
+All endpoints return JSON: <code>{"ok": true, "data": ...}</code> or <code>{"ok": false, "error": "..."}</code>.</p>
+
+<h2>Authentication (API switch + token)</h2>
+<p>The local API has a master switch: "Enable API" in the "Local API (Agent access)" block of the client sidebar, <b>off by default</b>.
+While it is off, every external <code>/api/*</code> call is rejected with 403 (this documentation page itself stays readable at all times);
+ask the user to turn the switch on and give you the token shown in the sidebar. Once on, every
+<code>/api/*</code> request must carry the header <code>X-CT-Token: &lt;token&gt;</code> (or the URL parameter <code>?token=&lt;token&gt;</code>),
+except <code>/api/health</code> and <code>/api/ui-theme</code>. A missing or wrong token returns 401 — ask the user for the token instead of retrying.</p>
+<table>
+  <tr><th>Endpoint</th><th>Description</th></tr>
+  <tr><td><span class="m">GET</span> /api/api-token</td><td>Token status: <code>{enabled, token_hint}</code> (last 4 characters only)</td></tr>
+  <tr><td><span class="m">POST</span> /api/api-token</td><td>Body <code>{action: "enable" | "disable" | "regen"}</code>; enable/regen returns the full token once</td></tr>
+</table>
+<p class="note">Lost-token recovery: quit CilantroTab, delete <code>api_settings.json</code> from the data directory, and start again — a fresh token is generated and the switch returns to off.</p>
+
+<h2>Profile management</h2>
+<p>Wherever an <code>&lt;id&gt;</code> appears, the profile's <b>number</b> works too
+(e.g. <code>/api/taps/3</code> or <code>/api/taps/%233</code>). Numbers are assigned at creation,
+never change, and are never reused after deletion, so addressing by number can never hit the wrong profile.</p>
+<table>
+  <tr><th>Endpoint</th><th>Description</th></tr>
+  <tr><td><span class="m">GET</span> /api/taps</td><td>Profile list (proxy links masked)</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps</td><td>Create a profile; body is the profile fields (below)</td></tr>
+  <tr><td><span class="m">GET</span> /api/taps/&lt;id&gt;</td><td>One profile in detail (includes the raw proxy link, local only)</td></tr>
+  <tr><td><span class="m">PUT</span> /api/taps/&lt;id&gt;</td><td>Update a profile</td></tr>
+  <tr><td><span class="m">DELETE</span> /api/taps/&lt;id&gt;</td><td>Delete a profile (stopped first)</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/delete</td><td>Batch delete: <code>{ids: [...]}</code> (ids or numbers)</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/start</td><td>Start a profile; returns runtime state (includes the cdp address when CDP is on)</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/stop</td><td>Stop a profile</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/export</td><td>Export a .cttap package: <code>{ids: [...], mode: "config" | "full"}</code>, then download via GET /api/exports/&lt;filename&gt;</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/import</td><td>Multipart upload of a .cttap file to import</td></tr>
+  <tr><td><span class="m">POST</span> /api/proxy/check</td><td><code>{link}</code> — parse and validate a proxy link without dialing</td></tr>
+  <tr><td><span class="m">POST</span> /api/proxy/test</td><td><code>{link}</code> — dial once for real; returns exit IP/country/timezone and refreshes the exit cache</td></tr>
+</table>
+<p>Common profile fields: <code>name, group, tags, note, seed, platform, language, timezone,
+proxy_link, lang_follow, tz_follow, webrtc_policy (default|public|noudp),
+cdp_enabled (bool, whether to open a CDP debug port)</code>. Every profile view also carries
+<code>num</code> (its number) and <code>id</code> (its internal id).</p>
+
+<h2>Extra fields on a profile view</h2>
+<table>
+  <tr><th>Field</th><th>Description</th></tr>
+  <tr><td><code>exit</code></td><td>The exit record for this profile's proxy (null when none):
+    <code>{ok, ip, country, region, timezone, protocol, encrypted, checked_at, source, error}</code>.
+    <code>encrypted=false</code> means a plaintext proxy (HTTP / bare SOCKS) whose content is visible to the node operator.
+    <code>source</code> is <code>local</code> (measured on this machine) or <code>import</code> (carried in by an export package, not re-measured here).</td></tr>
+  <tr><td><code>warnings</code></td><td>Shared-exit warnings — advisory only, never blocking:
+    <code>same_link</code> another profile uses the same proxy link;
+    <code>same_exit</code> different links but the same measured exit IP;
+    <code>direct_shared</code> several profiles use no proxy and share this machine's IP.
+    Each carries <code>with</code> (the other profiles' names). Agents should check this field after batch-creating profiles.</td></tr>
+  <tr><td><code>cdp</code></td><td>Present while the profile is running and <code>cdp_enabled</code> is true:
+    <code>{port, http, ws}</code>. ws is the browser-level WebSocket debugger URL; it can be null for a moment right after start — wait, or GET <code>{http}/json/version</code> and read <code>webSocketDebuggerUrl</code>.</td></tr>
+  <tr><td><code>follow</code></td><td>Present after a save with follow-proxy on: <code>{applied: {timezone?, language?}, ip, country, cached}</code> or <code>{failed: true, error}</code>.</td></tr>
+</table>
+
+<h2>Taking over pages via CDP (Playwright example)</h2>
+<pre>from playwright.sync_api import sync_playwright
+
+# 1) Start the profile first: POST /api/taps/&lt;id&gt;/start (it needs cdp_enabled=true)
+# 2) Take the browser ws address from data.cdp.ws in the response and connect
+with sync_playwright() as p:
+    browser = p.chromium.connect_over_cdp("ws://127.0.0.1:&lt;port&gt;/devtools/browser/&lt;id&gt;")
+    page = browser.contexts[0].pages[0]
+    page.goto("https://example.com")</pre>
+<p>The port is fixed per profile: a free port is assigned on the first CDP-enabled start and reused on every later start (if another program has taken it, a new one is picked and remembered). The path part of the ws address still changes per start, so always read the current cdp.ws from the start response or the detail endpoint before connecting.</p>
+<p>Note: the CDP port binds 127.0.0.1 only and has no password — any local program can connect.
+Enable it only on profiles that need automation, and keep it off elsewhere. On a CAPTCHA or
+second-factor challenge, stop and hand control back to a human; do not try to bypass it.</p>
+
+<h2>Other endpoints</h2>
+<table>
+  <tr><th>Endpoint</th><th>Description</th></tr>
+  <tr><td><span class="m">GET</span> /api/health</td><td>Health check (token-exempt)</td></tr>
+  <tr><td><span class="m">GET</span> /api/kernel/status · /api/singbox/status · /api/system · /api/updates</td><td>Kernel / sing-box / system / update status</td></tr>
+  <tr><td><span class="m">POST</span> /api/kernel/download · /api/kernel/import · /api/kernel/update</td><td>Kernel download / import / update</td></tr>
+  <tr><td><span class="m">POST</span> /api/singbox/download · /api/singbox/import · /api/singbox/update</td><td>sing-box download / import / update</td></tr>
+</table>
+</body>
+</html>

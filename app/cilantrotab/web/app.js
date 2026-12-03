@@ -1,4 +1,23 @@
 "use strict";
+/* ---------------- API 令牌（主程序经 URL fragment 注入） ---------------- */
+window.CT_TOKEN = "";
+try {
+  const _tm = /#t=([0-9a-f]+)/.exec(location.hash || "");
+  if (_tm) {
+    window.CT_TOKEN = _tm[1];
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+} catch (e) {}
+const _rawFetch = window.fetch.bind(window);
+window.fetch = function (url, opts) {
+  opts = opts || {};
+  if (window.CT_TOKEN && typeof url === "string" && url.indexOf("/api/") === 0) {
+    const h = new Headers(opts.headers || {});
+    if (!h.has("X-CT-Token")) h.set("X-CT-Token", window.CT_TOKEN);
+    opts = Object.assign({}, opts, { headers: h });
+  }
+  return _rawFetch(url, opts);
+};
 const $ = (s) => document.querySelector(s);
 let taps = [];
 const selected = new Set();   // 批量打开：勾选的环境 id
@@ -36,7 +55,7 @@ applyI18n();
 fetch("/api/ui-lang", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: getLang() }) }).catch(() => {});
 $("#langToggle").addEventListener("click", () => {
   setLang(getLang() === "zh" ? "en" : "zh", () => {
-    refreshKernel(); refreshSingbox(); renderTaps(); refreshUpdates();
+    refreshKernel(); refreshSingbox(); renderTaps(); refreshUpdates(); refreshApiToken();
   });
 });
 
@@ -72,10 +91,13 @@ function fmtSpeed(bps) {
 
 /* 自绘确认弹窗（与主界面同风格）：showConfirm({title, body, okText, cancelText}) -> Promise<boolean> */
 let _cfResolve = null;
-function showConfirm({ title, body, okText, cancelText }) {
+function showConfirm({ title, body, okText, cancelText, danger }) {
   $("#cfTitle").textContent = title;
   $("#cfBody").textContent = body;
-  $("#cfOk").textContent = okText || t("ok");
+  const okBtn = $("#cfOk");
+  okBtn.textContent = okText || t("ok");
+  okBtn.classList.toggle("danger", !!danger);
+  okBtn.classList.toggle("primary", !danger);
   $("#cfCancel").textContent = cancelText || t("cancel");
   $("#confirmModal").classList.remove("hidden");
   return new Promise((resolve) => { _cfResolve = resolve; });
@@ -228,7 +250,7 @@ function setupTitlebar() {
   const sync = (m) => { maxBtn.innerHTML = m ? RESTORE_SVG : MAX_SVG; maxBtn.title = m ? t("tbRestore") : t("tbMax"); };
   sync(false);
   $("#tbMin").addEventListener("click", () => { const a = api(); if (a) a.minimize(); });
-  $("#tbClose").addEventListener("click", () => { const a = api(); if (a) a.close(); });
+  $("#tbClose").addEventListener("click", () => { ctRequestClose(); });
   const toggle = async () => { const a = api(); if (!a) return; const r = await a.toggle_maximize(); if (r) sync(!!r.maximized); };
   maxBtn.addEventListener("click", toggle);
   $("#titlebar").addEventListener("dblclick", (e) => { if (!e.target.closest(".tb-btn")) toggle(); });
@@ -389,7 +411,9 @@ function fmtOpened(ts) {
 
 function shownTaps() {
   const q = $("#search").value.trim().toLowerCase();
-  const hit = (e, s) => e.name.toLowerCase().includes(s) ||
+  const numQ = /^#?\d+$/.test(q) ? parseInt(q.replace("#", ""), 10) : null;
+  const hit = (e, s) => (numQ !== null && e.num === numQ) ||
+    e.name.toLowerCase().includes(s) ||
     (e.group || "").toLowerCase().includes(s) ||
     (e.note || "").toLowerCase().includes(s) ||
     (e.tags || []).some(t => t.toLowerCase().includes(s));
@@ -417,6 +441,27 @@ function updateOpenBtn(shown) {
   const n = list.filter(e => selected.has(e.id)).length;
   ca.checked = list.length > 0 && n === list.length;
   ca.indeterminate = n > 0 && n < list.length;
+}
+
+function exitChips(e) {
+  let s = "";
+  const x = e.exit;
+  if (x) {
+    if (x.ok) {
+      const proto = (x.protocol || "").toUpperCase();
+      s += `<span class="xchip ${x.encrypted ? "ok" : "warn"}" title="${esc(t("exitTip", { ip: x.ip || "", country: x.country || "", tz: x.timezone || "" }))}">${esc(proto)}${x.encrypted ? "" : " · " + t("plainTag")} · ${esc(x.ip || "")}</span>`;
+    } else {
+      s += `<span class="xchip bad" title="${esc(x.error || "")}">${t("probeFailed")}</span>`;
+    }
+  }
+  if (e.warnings && e.warnings.length) {
+    const names = e.warnings.map(w => (w.with || []).join(", ")).join("; ");
+    s += `<span class="xchip warn" title="${esc(names)}">${t("sameExitTag")}</span>`;
+  }
+  if (e.running && e.cdp && e.cdp.port) {
+    s += `<span class="xchip cdp" data-act="cdp" data-id="${e.id}" title="${esc(t("cdpChipTip"))}">CDP:${e.cdp.port}</span>`;
+  }
+  return s;
 }
 
 function renderTaps() {
@@ -447,13 +492,13 @@ function renderTaps() {
       <div class="who">
         <span class="star ${e.favorite ? "on" : ""}" data-act="fav" data-id="${e.id}" title="${t("fav")}">${e.favorite ? "★" : "☆"}</span>
         <div>
-          <div class="name">${esc(e.name)}</div>
+          <div class="name"><span class="numtag">#${e.num || ""}</span>${esc(e.name)}</div>
           <div class="sub"><span class="dot ${e.running ? "on" : ""}"></span>${e.running ? t("runningDot") : ""}${fmtOpened(e.last_opened)} · ${esc(e.platform)}/${esc(e.language)}</div>
         </div>
       </div>
       <span><button class="btn-start ${e.running ? "stop" : ""}" data-act="${e.running ? "stop" : "start"}" data-id="${e.id}">${WIN_ICON}${e.running ? t("stop") : t("start")}</button></span>
       <span class="cell ${e.group ? "" : "plain"}">${e.group ? esc(e.group) : t("noGroup")}</span>
-      <span class="cell ${e.proxy_masked ? "" : "plain"}">${e.proxy_masked ? esc(e.proxy_masked) : t("noProxy")}</span>
+      <span class="cell pcell ${e.proxy_masked ? "" : "plain"}"><span class="pmask">${e.proxy_masked ? esc(e.proxy_masked) : t("noProxy")}</span>${exitChips(e) ? `<span class="pchips">${exitChips(e)}</span>` : ""}</span>
       <span>${tags}</span>
       <span class="cell ${e.note ? "" : "plain"}">${e.note ? esc(e.note) : t("noNote")}</span>
       <span class="ops">
@@ -601,6 +646,13 @@ $("#tapList").addEventListener("click", async (ev) => {
       el.disabled = true;
       await api(`/api/taps/${id}/${act}`, { method: "POST", body: "{}" });
       await refreshTaps();
+    } else if (act === "cdp") {
+      const e = taps.find(x => x.id === id);
+      const addr = e && e.cdp ? (e.cdp.ws || e.cdp.http || "") : "";
+      if (addr) {
+        try { await navigator.clipboard.writeText(addr); toast(t("cdpCopied")); }
+        catch (err) { toast(addr, 6000); }
+      }
     } else if (act === "fav") {
       const e = taps.find(x => x.id === id);
       if (e) { await api(`/api/taps/${id}`, { method: "PUT", body: JSON.stringify({ favorite: !e.favorite }) }); await refreshTaps(); }
@@ -615,6 +667,100 @@ $("#tapList").addEventListener("click", async (ev) => {
     }
   } catch (e) { toast(e.message, 4500); }
 });
+
+/* ---------------- 自绘下拉（语言 / 时区） ----------------
+   替代原生 datalist：面板跟随软件主题、单行「代码 · 名称」、打开时先
+   清空输入显示全量、打字过滤、键盘可达；没选中关掉时恢复原值。
+   选项数据仍取自页面里的 datalist（只作数据源，不再绑定给输入框）。 */
+const _dd = { input: null, all: [], items: [], sel: 0, orig: "" };
+function _ddOptions(listId) {
+  const dl = document.getElementById(listId);
+  const out = [];
+  if (!dl) return out;
+  const opts = dl.querySelectorAll("option");
+  for (let i = 0; i < opts.length; i++) {
+    const v = opts[i].value || "";
+    let name = (opts[i].textContent || "").trim();
+    const tail = " (" + v + ")";
+    if (name.slice(name.length - tail.length) === tail) name = name.slice(0, name.length - tail.length).trim();
+    if (v) out.push({ v: v, name: name });
+  }
+  return out;
+}
+function _ddClose(restore) {
+  $("#ddPanel").classList.add("hidden");
+  if (_dd.input && restore) _dd.input.value = _dd.orig;
+  _dd.input = null;
+}
+function _ddRender() {
+  const p = $("#ddPanel");
+  const f = (_dd.input ? _dd.input.value : "").trim().toLowerCase();
+  _dd.items = _dd.all.filter(o => !f || o.v.toLowerCase().indexOf(f) >= 0 || o.name.toLowerCase().indexOf(f) >= 0);
+  if (_dd.sel >= _dd.items.length) _dd.sel = Math.max(0, _dd.items.length - 1);
+  if (!_dd.items.length) { p.innerHTML = '<div class="dd-empty">—</div>'; return; }
+  p.innerHTML = _dd.items.map((o, i) =>
+    `<div class="dd-item${i === _dd.sel ? " sel" : ""}" data-i="${i}"><span class="dd-code">${esc(o.v)}</span>${o.name ? `<span class="dd-name">${esc(o.name)}</span>` : ""}</div>`).join("");
+  const sel = p.querySelector(".dd-item.sel");
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+function _ddPlace() {
+  const p = $("#ddPanel");
+  const anchor = _dd.input.closest(".inline") || _dd.input;
+  const r = anchor.getBoundingClientRect();
+  p.style.left = r.left + "px";
+  p.style.top = (r.bottom + 4) + "px";
+  p.style.width = Math.max(250, r.width) + "px";
+}
+function _ddOpen(input, listId) {
+  if (_dd.input === input && !$("#ddPanel").classList.contains("hidden")) { _ddClose(true); return; }
+  _dd.all = _ddOptions(listId);
+  _dd.input = input;
+  _dd.orig = input.value;
+  _dd.sel = 0;
+  input.value = "";
+  $("#ddPanel").classList.remove("hidden");
+  _ddPlace();
+  _ddRender();
+}
+function _ddPick(i) {
+  const o = _dd.items[i];
+  if (!o || !_dd.input) return;
+  _dd.input.value = o.v;
+  _ddClose(false);
+}
+function attachCombo(inputId, btnId, listId) {
+  const input = document.getElementById(inputId);
+  const btn = document.getElementById(btnId);
+  if (!input) return;
+  input.addEventListener("click", () => { if (!input.disabled) _ddOpen(input, listId); });
+  if (btn) btn.addEventListener("click", (e) => { e.preventDefault(); if (!input.disabled) { _ddOpen(input, listId); input.focus(); } });
+  input.addEventListener("input", () => { if (_dd.input === input) _ddRender(); });
+  input.addEventListener("keydown", (e) => {
+    if (_dd.input !== input) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      _dd.sel = Math.min(_dd.items.length - 1, Math.max(0, _dd.sel + (e.key === "ArrowDown" ? 1 : -1)));
+      _ddRender();
+    } else if (e.key === "Enter") {
+      if (_dd.items.length) { e.preventDefault(); _ddPick(_dd.sel); }
+    } else if (e.key === "Escape") {
+      _ddClose(true);
+    }
+  });
+}
+$("#ddPanel").addEventListener("mousedown", (e) => {
+  const it = e.target.closest(".dd-item");
+  if (it) { e.preventDefault(); _ddPick(parseInt(it.dataset.i, 10)); }
+});
+document.addEventListener("mousedown", (e) => {
+  if (!_dd.input) return;
+  if (e.target === _dd.input || e.target.closest("#ddPanel") || e.target.closest(".dd-btn")) return;
+  _ddClose(true);
+});
+attachCombo("f_language", "dd_lang", "lang_options");
+attachCombo("f_timezone", "dd_tz", "tz_options");
+const _editorCard = $("#tapForm") ? $("#tapForm").closest(".modal-card") : null;
+if (_editorCard) _editorCard.addEventListener("scroll", () => { if (_dd.input) _ddClose(true); });
 
 /* ---------------- 编辑器 ---------------- */
 function openEditor(tap) {
@@ -645,12 +791,27 @@ function openEditor(tap) {
   $("#f_cpu_cores").value = cores > 0 ? String(cores) : "8";
   $("#f_cpu_cores").classList.toggle("hidden", cores <= 0);
   segSet("seg_gpu", tap && tap.gpu_accel === "on" ? "on" : "default");
-  segSet("seg_dnt", tap && tap.dnt === "on" ? "on" : "off");
+  $("#f_dnt_sw").checked = !!(tap && tap.dnt === "on");
   segSet("seg_webrtc", tap ? (tap.webrtc_policy || "default") : "default");
+  $("#f_cdp_sw").checked = !!(tap && tap.cdp_enabled);
+  const cdpInfo = $("#f_cdp_info");
+  if (tap && tap.running && tap.cdp && (tap.cdp.ws || tap.cdp.http)) {
+    cdpInfo.textContent = t("cdpAddr", { ws: tap.cdp.ws || tap.cdp.http });
+    cdpInfo.classList.remove("hidden");
+  } else {
+    cdpInfo.classList.add("hidden");
+  }
   setFollow("lang", !!(tap && tap.lang_follow));
   setFollow("tz", !!(tap && tap.tz_follow));
   $("#canvasWarn").classList.toggle("hidden", $("#f_noise_canvas").checked);
   $("#proxyCheckMsg").textContent = "";
+  const xi = $("#exitInfo");
+  if (tap && tap.exit) {
+    const x = tap.exit;
+    xi.textContent = x.ok
+      ? t("exitLine", { proto: (x.protocol || "").toUpperCase(), enc: x.encrypted ? t("encTag") : t("plainTag"), ip: x.ip || "", country: x.country || "", tz: x.timezone || "" })
+      : t("exitFailLine", { e: x.error || "" });
+  } else xi.textContent = "";
   $("#modal").classList.remove("hidden");
 }
 
@@ -758,8 +919,9 @@ $("#tapForm").addEventListener("submit", async (ev) => {
     disable_webgpu: $("#f_disable_webgpu").checked,
     cpu_cores: segVal("seg_cpu") === "custom" ? Number($("#f_cpu_cores").value) : 0,
     gpu_accel: segVal("seg_gpu"),
-    dnt: segVal("seg_dnt"),
+    dnt: $("#f_dnt_sw").checked ? "on" : "off",
     webrtc_policy: segVal("seg_webrtc"),
+    cdp_enabled: $("#f_cdp_sw").checked,
     lang_follow: followOn("lang"),
     tz_follow: followOn("tz"),
   };
@@ -794,6 +956,11 @@ $("#tapForm").addEventListener("submit", async (ev) => {
       : await api("/api/taps", { method: "POST", body: JSON.stringify(payload) });
     $("#modal").classList.add("hidden");
     toast(id ? t("savedToast") : t("createdToast"));
+    if (saved && saved.warnings && saved.warnings.length) {
+      const w = saved.warnings[0];
+      const key = w.type === "same_link" ? "warnSameLink" : (w.type === "direct_shared" ? "warnDirect" : "warnSameExit");
+      setTimeout(() => toast(t(key, { names: (w.with || []).join(", ") }), 5000), 700);
+    }
     if (saved && saved.follow) {
       const f = saved.follow;
       if (f.failed) {
@@ -818,8 +985,81 @@ async function refreshSystem() {
   } catch (e) { /* 静默 */ }
 }
 
+/* ---------------- 本地 API 令牌（Agent 接入） ---------------- */
+let apiTokenFull = "";
+async function refreshApiToken() {
+  try {
+    const s = await api("/api/api-token");
+    $("#apiTokenRow").textContent = s.enabled ? t("apiOn", { hint: s.token_hint || "" }) : t("apiOff");
+    $("#apiSwitch").checked = !!s.enabled;
+    $("#btnApiRegen").disabled = !s.enabled;
+    $("#btnApiCopy").disabled = !s.enabled;
+  } catch (e) { /* 旧版服务无此接口时静默 */ }
+}
+async function apiTokenAction(action) {
+  try {
+    const s = await api("/api/api-token", { method: "POST", body: JSON.stringify({ action }) });
+    if (s.token) { apiTokenFull = s.token; }
+    if (action !== "disable") toast(t("apiTokenShown"), 5000);
+    refreshApiToken();
+  } catch (e) { toast(e.message, 4500); refreshApiToken(); }
+}
+$("#apiSwitch").addEventListener("change", () => {
+  apiTokenAction($("#apiSwitch").checked ? "enable" : "disable");
+});
+$("#btnApiRegen").addEventListener("click", () => apiTokenAction("regen"));
+$("#btnApiCopy").addEventListener("click", async () => {
+  let tok = apiTokenFull;
+  if (!tok) {
+    try {
+      const s = await api("/api/api-token", { method: "POST", body: JSON.stringify({ action: "reveal" }) });
+      tok = s.token || ""; apiTokenFull = tok;
+    } catch (e) { /* 取不到则走无令牌提示 */ }
+  }
+  if (!tok) { toast(t("apiNoToken")); return; }
+  try { await navigator.clipboard.writeText(tok); toast(t("apiCopied")); }
+  catch (e) { toast(tok, 6000); }
+});
+$("#apiDocsLink").addEventListener("click", async () => {
+  const url = location.origin + (getLang() === "en" ? "/apidocs.en.html" : "/apidocs.html");
+  const bridge = window.pywebview && window.pywebview.api;
+  if (bridge && bridge.open_local_page) {
+    const ok = await bridge.open_local_page(url);
+    if (ok) return;
+  }
+  window.open(url, "_blank");
+});
+
+/* ---------------- 关闭确认（点关闭永远先弹窗） ---------------- */
+let _closing = false;
+async function ctRequestClose() {
+  if (_closing) return;
+  _closing = true;
+  try {
+    let running = [];
+    try {
+      const all = await api("/api/taps");
+      running = all.filter(e => e.running);
+    } catch (e) { running = taps.filter(e => e.running); }
+    let ok;
+    if (running.length) {
+      const list = running.map(e => "· #" + (e.num || "?") + " " + e.name).join("\n");
+      ok = await showConfirm({ title: t("quitTitle"), body: t("quitRunBody", { n: running.length, list: list }), okText: t("quitOk"), danger: true });
+    } else {
+      ok = await showConfirm({ title: t("quitTitle"), body: t("quitNoneBody"), okText: t("quitOk"), danger: true });
+    }
+    if (!ok) return;
+    const a = (window.pywebview && window.pywebview.api) || null;
+    if (a && a.quit_app) { a.quit_app(); return; }
+    if (a && a.close) { a.close(); return; }
+    window.close();
+  } finally { _closing = false; }
+}
+window.ctRequestClose = ctRequestClose;
+
 /* ---------------- 启动 ---------------- */
 refreshKernel();
+refreshApiToken();
 refreshSingbox();
 refreshTaps();
 refreshUpdates();

@@ -162,6 +162,7 @@ class Launcher:
         self.ui_base = ""  # 控制台地址（如 http://127.0.0.1:60606），由 server.serve 注入，用于起始页
         self._procs: dict[str, subprocess.Popen] = {}
         self._started: dict[str, float] = {}
+        self._cdp: dict[str, dict] = {}  # tap_id -> {"port": int, "ws": str|None}
         self._lock = threading.RLock()
 
     def _reap_locked(self, tap_id: str) -> None:
@@ -170,6 +171,7 @@ class Launcher:
         if p is not None and p.poll() is not None:
             self._procs.pop(tap_id, None)
             self._started.pop(tap_id, None)
+            self._cdp.pop(tap_id, None)
             self.proxy.stop(tap_id)
 
     def is_running(self, tap_id: str) -> bool:
@@ -180,11 +182,18 @@ class Launcher:
 
     def runtime(self, tap_id: str) -> dict:
         running = self.is_running(tap_id)
+        cdp_info = None
+        if running and tap_id in self._cdp:
+            c = self._cdp[tap_id]
+            cdp_info = {"port": c["port"],
+                        "http": f"http://127.0.0.1:{c['port']}",
+                        "ws": c.get("ws")}
         return {
             "running": running,
             "pid": (self._procs[tap_id].pid if running else None),
             "started_at": (int(self._started[tap_id]) if running and tap_id in self._started else None),
             "proxy_running": self.proxy.is_running(tap_id),
+            "cdp": cdp_info,
         }
 
     def start(self, tap_id: str) -> dict:
@@ -211,12 +220,19 @@ class Launcher:
             if self.ui_base and first_open:
                 args.append(f"{self.ui_base}/ip/{tap_id}")  # 起始页：指纹自检页
             _apply_launch_prefs(tap_id, tap)
-            # 导入环境带回的 Cookie 待注入：开调试口，启动后由后台线程写入
+            # 调试口两种用途：导入环境注入 Cookie（临时）、环境开了 CDP 接入
+            # （常驻本次运行，供自动化框架/Agent 经 ws 地址接管页面）
             pending = store.profile_dir(tap_id) / PENDING_COOKIES
             inject_port: int | None = None
             if pending.is_file():
                 inject_port = cdp.free_port()
-                args += [f"--remote-debugging-port={inject_port}",
+            cdp_port: int | None = None
+            if tap.get("cdp_enabled"):
+                # 固定端口：用该环境记住的端口，被占用时才换新的（启动后回写记住）
+                cdp_port = inject_port or cdp.pick_port(int(tap.get("cdp_port") or 0))
+            debug_port = cdp_port or inject_port
+            if debug_port is not None:
+                args += [f"--remote-debugging-port={debug_port}",
                          "--remote-allow-origins=*"]
             log = open(paths.logs_dir() / f"chrome-{tap_id}.log", "ab")
             popen_kw: dict = {}
@@ -232,12 +248,34 @@ class Launcher:
             self._started[tap_id] = time.time()
             try:
                 store.update_tap(tap_id, {"last_opened": int(time.time())})
+                if cdp_port is not None and int(tap.get("cdp_port") or 0) != cdp_port:
+                    store.update_tap(tap_id, {"cdp_port": cdp_port})
             except Exception:  # noqa: BLE001 - 记录打开时间失败不影响启动
                 pass
+            if cdp_port is not None:
+                self._cdp[tap_id] = {"port": cdp_port, "ws": None}
+                threading.Thread(target=self._fetch_ws,
+                                 args=(tap_id, cdp_port), daemon=True).start()
             if inject_port is not None:
                 threading.Thread(target=self._inject_cookies,
                                  args=(inject_port, pending), daemon=True).start()
             return self.runtime(tap_id)
+
+    def _fetch_ws(self, tap_id: str, port: int) -> None:
+        """浏览器起来后取一次浏览器级 ws 地址，存进 _cdp 供 start/详情接口返回。"""
+        import urllib.request
+        try:
+            if not cdp.wait_ready(port, tries=60):
+                return
+            with urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/json/version", timeout=5) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            ws = str(data.get("webSocketDebuggerUrl") or "")
+            with self._lock:
+                if tap_id in self._cdp and self._cdp[tap_id]["port"] == port:
+                    self._cdp[tap_id]["ws"] = ws or None
+        except Exception:  # noqa: BLE001 - 取不到 ws 不影响浏览器运行
+            pass
 
     @staticmethod
     def _inject_cookies(port: int, pending: Path) -> None:
@@ -259,6 +297,7 @@ class Launcher:
         with self._lock:
             p = self._procs.pop(tap_id, None)
             self._started.pop(tap_id, None)
+            self._cdp.pop(tap_id, None)
             if p and p.poll() is None:
                 if os.name == "nt":
                     subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"],

@@ -31,6 +31,15 @@
     <nav class="nav" id="groupList"></nav>
     <div class="side-foot">
       <div id="updateBox"></div>
+      <div id="apiBox" class="api-box">
+        <div class="api-head"><span data-i18n="apiTitle"></span><a id="apiDocsLink" data-i18n="apiDocs"></a></div>
+        <div class="api-ctl">
+          <span class="api-sw"><span data-i18n="apiSw"></span><span class="switch"><input type="checkbox" id="apiSwitch"><span class="track"></span></span></span>
+          <button type="button" id="btnApiRegen" class="mini" data-i18n="apiRegen"></button>
+          <button type="button" id="btnApiCopy" class="mini" data-i18n="apiCopy"></button>
+        </div>
+        <div id="apiTokenRow" class="small muted"></div>
+      </div>
       <div id="kernelPill" class="pill warn" data-i18n="kernelChecking"></div>
       <div id="singboxPill" class="pill warn" data-i18n="sbChecking"></div>
     </div>
@@ -106,23 +115,23 @@
     <form id="tapForm">
       <input type="hidden" id="f_id">
       <div class="grid">
-        <label><span data-i18n="fName"></span><input id="f_name" required data-i18n-ph="phName"></label>
-        <label><span data-i18n="fGroup"></span><input id="f_group" list="groupOptions" data-i18n-ph="phGroup">
+        <div class="fld"><span data-i18n="fName"></span><input id="f_name" required data-i18n-ph="phName"></div>
+        <div class="fld"><span data-i18n="fGroup"></span><input id="f_group" list="groupOptions" data-i18n-ph="phGroup">
           <datalist id="groupOptions"></datalist>
-        </label>
-        <label><span data-i18n="fTags"></span><input id="f_tags" data-i18n-ph="phTags"></label>
-        <label><span data-i18n="fNote"></span><input id="f_note" data-i18n-ph="phNote"></label>
-        <label><span data-i18n="fSeed"></span>
+        </div>
+        <div class="fld"><span data-i18n="fTags"></span><input id="f_tags" data-i18n-ph="phTags"></div>
+        <div class="fld"><span data-i18n="fNote"></span><input id="f_note" data-i18n-ph="phNote"></div>
+        <div class="fld"><span data-i18n="fSeed"></span>
           <span class="inline"><input id="f_seed" type="number" data-i18n-ph="phSeed"><button type="button" id="btnSeed" data-i18n="random"></button></span>
-        </label>
-        <label><span data-i18n="fPlatform"></span>
+        </div>
+        <div class="fld"><span data-i18n="fPlatform"></span>
           <select id="f_platform"><option>windows</option><option>macos</option><option>linux</option></select>
-        </label>
-        <label><span data-i18n="fPlatformVer"></span><input id="f_platform_version" data-i18n-ph="phPlatformVer"></label>
-        <label><span data-i18n="fBrand"></span>
+        </div>
+        <div class="fld"><span data-i18n="fPlatformVer"></span><input id="f_platform_version" data-i18n-ph="phPlatformVer"></div>
+        <div class="fld"><span data-i18n="fBrand"></span>
           <select id="f_brand"><option>Chrome</option><option>Edge</option><option>Opera</option><option>Vivaldi</option></select>
-        </label>
-        <label><span data-i18n="fLanguage"></span><span class="inline grow"><button type="button" id="f_lang_follow" class="follow-btn" data-i18n="followProxy"></button><input id="f_language" list="lang_options" placeholder="en-US"></span>
+        </div>
+        <div class="fld"><span data-i18n="fLanguage"></span><span class="inline grow"><button type="button" id="f_lang_follow" class="follow-btn" data-i18n="followProxy"></button><input id="f_language" placeholder="en-US" autocomplete="off"><button type="button" class="dd-btn" id="dd_lang" tabindex="-1">▾</button></span>
           <datalist id="lang_options">
             <option value="zh-CN">Chinese (China) (zh-CN)</option>
             <option value="zh-TW">Chinese (Taiwan) (zh-TW)</option>
@@ -240,8 +249,8 @@
             <option value="cy-GB">Welsh (United Kingdom) (cy-GB)</option>
             <option value="lb-LU">Luxembourgish (Luxembourg) (lb-LU)</option>
           </datalist>
-        </label>
-        <label><span data-i18n="fTimezone"></span><span class="inline grow"><button type="button" id="f_tz_follow" class="follow-btn" data-i18n="followProxy"></button><input id="f_timezone" list="tz_options" placeholder="America/New_York"></span>
+        </div>
+        <div class="fld"><span data-i18n="fTimezone"></span><span class="inline grow"><button type="button" id="f_tz_follow" class="follow-btn" data-i18n="followProxy"></button><input id="f_timezone" placeholder="America/New_York" autocomplete="off"><button type="button" class="dd-btn" id="dd_tz" tabindex="-1">▾</button></span>
           <datalist id="tz_options">
             <option value="Africa/Abidjan"></option>
             <option value="Africa/Accra"></option>
@@ -740,18 +749,19 @@
             <option value="UTC"></option>
             <option value="WET"></option>
           </datalist>
-        </label>
-        <label><span data-i18n="fDpr"></span>
+        </div>
+        <div class="fld"><span data-i18n="fDpr"></span>
           <select id="f_dpr"><option value="1">1.0</option><option value="1.25">1.25</option><option value="1.5">1.5</option></select>
-        </label>
-        <label><span data-i18n="fWindow"></span><input id="f_window" data-i18n-ph="phWindow"></label>
+        </div>
+        <div class="fld"><span data-i18n="fWindow"></span><input id="f_window" data-i18n-ph="phWindow"></div>
       </div>
-      <label class="full"><span data-i18n="fProxy"></span>
+      <div class="fld full"><span data-i18n="fProxy"></span>
         <span class="inline grow"><input id="f_proxy" placeholder="ss:// | vless:// | vmess:// | trojan:// | hy2:// | tuic:// | anytls:// | socks5:// | http://">
         <button type="button" id="btnCheckProxy" data-i18n="test"></button></span>
-      </label>
+      </div>
       <div id="proxyCheckMsg" class="small"></div>
-      <label class="full"><span data-i18n="fExtra"></span><input id="f_extra" data-i18n-ph="phExtra"></label>
+      <div id="exitInfo" class="small muted"></div>
+      <div class="fld full"><span data-i18n="fExtra"></span><input id="f_extra" data-i18n-ph="phExtra"></div>
       <div class="adv full">
         <button type="button" id="advToggle" class="adv-toggle">&gt;&gt;&gt;&nbsp;<span data-i18n="advTitle"></span>&nbsp;&lt;&lt;&lt;</button>
         <div id="advBody" class="hidden">
@@ -763,7 +773,6 @@
             <label class="chk"><input type="checkbox" id="f_noise_audio" checked> AudioContext</label>
             <label class="chk"><input type="checkbox" id="f_noise_clientrects" checked> ClientRects</label>
             <label class="chk"><input type="checkbox" id="f_noise_font" checked> <span data-i18n="noiseFont"></span></label>
-            <label class="chk"><input type="checkbox" id="f_disable_webgpu"> <span data-i18n="webgpuOff"></span></label>
             <div id="canvasWarn" class="small warn hidden" data-i18n="canvasWarn"></div>
           </div>
           <div class="adv-fields">
@@ -780,18 +789,18 @@
                 <button type="button" data-v="on" data-i18n="gpuHw"></button>
               </div>
             </div>
-            <div class="seg-row"><span class="seg-name" data-i18n="fDnt"></span>
-              <div class="seg" id="seg_dnt">
-                <button type="button" data-v="off" data-i18n="swOff"></button>
-                <button type="button" data-v="on" data-i18n="swOn"></button>
-              </div>
-            </div>
+            <div id="f_cdp_info" class="small muted hidden"></div>
             <div class="seg-row"><span class="seg-name" data-i18n="fWebrtc"></span>
               <div class="seg" id="seg_webrtc">
                 <button type="button" data-v="default" data-i18n="optDefault"></button>
                 <button type="button" data-v="public" data-i18n="wrtcPublic"></button>
                 <button type="button" data-v="noudp" data-i18n="wrtcNoudp"></button>
               </div>
+            </div>
+            <div class="sw-trio">
+              <div class="sw-cell"><span data-i18n="webgpuOff"></span><label class="switch"><input type="checkbox" id="f_disable_webgpu"><span class="track"></span></label></div>
+              <div class="sw-cell"><span data-i18n="fDnt"></span><label class="switch"><input type="checkbox" id="f_dnt_sw"><span class="track"></span></label></div>
+              <div class="sw-cell"><span data-i18n="fCdp"></span><label class="switch"><input type="checkbox" id="f_cdp_sw"><span class="track"></span></label></div>
             </div>
           </div>
         </div>
@@ -833,6 +842,7 @@
   </div>
 </div>
 
+<div id="ddPanel" class="dd-panel hidden"></div>
 <div id="toast" class="toast hidden"></div>
 <script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>

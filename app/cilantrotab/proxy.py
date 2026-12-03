@@ -262,6 +262,25 @@ def parse_proxy_link(link: str) -> dict:
     return out
 
 
+# 协议加密属性：这些协议本身带加密/隧道封装；SOCKS 与 HTTP 代理是明文通道，
+# 内容对节点运营方可见（HTTPS 代理有 TLS 封装，算加密）。
+_ENCRYPTED_TYPES = {"shadowsocks", "vless", "vmess", "trojan", "hysteria2",
+                    "tuic", "anytls"}
+
+
+def link_info(link: str) -> dict:
+    """只解析不拨测：返回 {protocol, encrypted, server, server_port}。
+
+    protocol 是 sing-box 出站类型（ss 显示为 shadowsocks 等）；解析失败抛
+    ValueError（与 parse_proxy_link 相同的中文说明）。"""
+    out = parse_proxy_link(link)
+    ptype = str(out.get("type") or "")
+    encrypted = ptype in _ENCRYPTED_TYPES or (ptype == "http" and bool(out.get("tls")))
+    return {"protocol": ptype, "encrypted": encrypted,
+            "server": str(out.get("server") or ""),
+            "server_port": int(out.get("server_port") or 0)}
+
+
 def build_singbox_config(outbound: dict, listen_port: int) -> dict:
     """组装完整的 sing-box 配置：本地 socks 入站 + 该出站 + DNS 远程解析。
 

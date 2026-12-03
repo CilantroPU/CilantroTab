@@ -328,11 +328,15 @@ class CilantroTabGUI:
     def _on_close(self) -> None:
         running = [v for v in self.app.list_taps() if v.get("running")]
         if running:
+            names = "、".join(f"#{v.get('num') or '?'} {v.get('name')}" for v in running)
             if not messagebox.askyesno(
                     "退出 CilantroTab",
-                    f"有 {len(running)} 个环境正在运行，退出将全部关闭。确定退出？",
+                    f"有 {len(running)} 个环境正在运行：{names}，退出将全部关闭。确定退出？",
                     parent=self.root):
                 return
+        elif not messagebox.askyesno("退出 CilantroTab", "确定要退出 CilantroTab 吗？",
+                                     parent=self.root):
+            return
         try:
             self.app.launcher.stop_all()
         except Exception:  # noqa: BLE001

@@ -34,6 +34,7 @@
   td.v { word-break: break-all; }
   .expect { color: #8b8fa3; font-size: 12.5px; }
   .ok { color: #2fbf71; }
+  .cdp-link { color: #35b6f6; cursor: pointer; font-family: Consolas, "Courier New", monospace; font-size: 12.5px; }
   .foot { margin-top: 20px; color: #5d6072; font-size: 12px; white-space: nowrap; }
 </style>
 </head>
@@ -50,25 +51,27 @@
     <tr><td class="k" id="kTz">时区</td><td class="v"><span id="tz"></span> <span class="expect" id="tzExp"></span></td></tr>
     <tr><td class="k" id="kScr">屏幕</td><td class="v" id="scr"></td></tr>
     <tr><td class="k" id="kPlat">平台</td><td class="v" id="plat"></td></tr>
+    <tr><td class="k" id="kCdp">CDP 调试</td><td class="v" id="cdp"></td></tr>
   </table>
   <div class="foot" id="foot"></div>
 </div>
 <script>
 "use strict";
 const EXPECT = __TAP_JSON__;
+const CDP = __CDP_JSON__;
 const S = ({
-  zh: { eb: "CilantroTab 指纹环境", ua: "用户代理 UA", lang: "语言", tz: "时区", scr: "屏幕", plat: "平台",
+  zh: { eb: "CilantroTab 指纹环境", ua: "用户代理 UA", lang: "语言", tz: "时区", scr: "屏幕", plat: "平台", cdp: "CDP 调试", cdpOff: "未开启（在环境编辑 → 更多设置里打开）", cdpPending: "已开启，地址未就绪（环境未运行或刚启动）", cdpCopy: "点击复制", cdpCopied: "已复制 ✓",
         querying: "正在查询出口 IP…（经本环境的代理）", done: "出口查询完成", doneAlt: "出口查询完成（备用源）",
         failed: "查询失败", failLoc: "无法通过当前出口访问查询服务，请检查代理是否可用", statusFailed: "出口查询失败",
         expect: "期望 ", mismatch: "（不一致）",
         foot: "本页由 CilantroTab 在本机提供；与「期望」不一致时，请检查环境配置与代理。" },
-  en: { eb: "CilantroTab Fingerprint Profile", ua: "User Agent", lang: "Language", tz: "Timezone", scr: "Screen", plat: "Platform",
+  en: { eb: "CilantroTab Fingerprint Profile", ua: "User Agent", lang: "Language", tz: "Timezone", scr: "Screen", plat: "Platform", cdp: "CDP debug", cdpOff: "Off (enable it in profile edit, More settings)", cdpPending: "On, address not ready (profile not running or just started)", cdpCopy: "Click to copy", cdpCopied: "Copied ✓",
         querying: "Checking exit IP… (via this profile's proxy)", done: "Exit check complete", doneAlt: "Exit check complete (fallback source)",
         failed: "Check failed", failLoc: "Cannot reach the lookup service through the current exit; check the proxy", statusFailed: "Exit check failed",
         expect: "Expected ", mismatch: " (mismatch)",
         foot: "Served locally by CilantroTab. If a value differs from “Expected”, check the profile config and proxy." },
 })["__UI_LANG__"] || {
-  eb: "CilantroTab 指纹环境", ua: "用户代理 UA", lang: "语言", tz: "时区", scr: "屏幕", plat: "平台",
+  eb: "CilantroTab 指纹环境", ua: "用户代理 UA", lang: "语言", tz: "时区", scr: "屏幕", plat: "平台", cdp: "CDP 调试", cdpOff: "未开启（在环境编辑 → 更多设置里打开）", cdpPending: "已开启，地址未就绪（环境未运行或刚启动）", cdpCopy: "点击复制", cdpCopied: "已复制 ✓",
   querying: "正在查询出口 IP…（经本环境的代理）", done: "出口查询完成", doneAlt: "出口查询完成（备用源）",
   failed: "查询失败", failLoc: "无法通过当前出口访问查询服务，请检查代理是否可用", statusFailed: "出口查询失败",
   expect: "期望 ", mismatch: "（不一致）",
@@ -79,6 +82,24 @@ document.getElementById("kLang").textContent = S.lang;
 document.getElementById("kTz").textContent = S.tz;
 document.getElementById("kScr").textContent = S.scr;
 document.getElementById("kPlat").textContent = S.plat;
+document.getElementById("kCdp").textContent = S.cdp;
+(function () {
+  const el = document.getElementById("cdp");
+  if (CDP.ws) {
+    const a = document.createElement("span");
+    a.className = "cdp-link"; a.textContent = CDP.ws; a.title = S.cdpCopy;
+    a.onclick = function () {
+      if (navigator.clipboard) navigator.clipboard.writeText(CDP.ws);
+      a.textContent = S.cdpCopied;
+      setTimeout(function () { a.textContent = CDP.ws; }, 1200);
+    };
+    el.appendChild(a);
+  } else {
+    const m = document.createElement("span");
+    m.className = "expect"; m.textContent = CDP.enabled ? S.cdpPending : S.cdpOff;
+    el.appendChild(m);
+  }
+})();
 document.getElementById("foot").textContent = S.foot;
 document.getElementById("status").textContent = S.querying;
 document.getElementById("ua").textContent = navigator.userAgent;
