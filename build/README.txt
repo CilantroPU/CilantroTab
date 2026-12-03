@@ -60,6 +60,9 @@ v1.0.4
   divider line (and hides while an update card is shown).
 - Fixed: the API status line not switching language with the
   rest of the UI.
+- Release assets are now named with version and platform
+  tags, e.g. CilantroTab-v1.0.4-windows-amd64-portable.zip
+  and CilantroTab-v1.0.4-linux-amd64.tar.gz.
 
 v1.0.3
 - Language and timezone fields now carry full lists: 115 locales
