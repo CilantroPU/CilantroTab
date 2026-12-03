@@ -280,9 +280,144 @@ def test_webrtc_and_follow_fields():
     print("test_webrtc_and_follow_fields PASS")
 
 
+def test_v110_api_cdp_exit():
+    import time as _time
+    from cilantrotab import proxycache, store, transfer
+    from cilantrotab.proxy import link_info
+    from cilantrotab.server import compute_warnings
+    # 协议识别与加密标识（只解析不拨测）
+    assert link_info("vless://u@h.example.com:443?security=reality#x")["encrypted"] is True
+    assert link_info("anytls://p@h.example.com:443#x")["protocol"] == "anytls"
+    assert link_info("socks5://u:p@h.example.com:1080")["encrypted"] is False
+    assert link_info("http://u:p@h.example.com:8080")["encrypted"] is False
+    assert link_info("https://u:p@h.example.com:8443")["encrypted"] is True
+    # cdp_enabled 字段归一化
+    t = store.validate_tap({"id": "tap-c", "name": "c", "seed": 7, "cdp_enabled": 1})
+    assert t["cdp_enabled"] is True
+    t = store.validate_tap({"id": "tap-c", "name": "c", "seed": 7})
+    assert t["cdp_enabled"] is False
+    # 出口缓存：写/读/新鲜度/导入不覆盖更新的本机记录
+    link = "vless://u@cache.example.com:443#x"
+    proxycache.put(link, {"ok": True, "ip": "9.9.9.9", "country": "US",
+                          "timezone": "America/New_York", "protocol": "vless",
+                          "encrypted": True, "checked_at": int(_time.time()),
+                          "source": "local"})
+    rec = proxycache.get(link)
+    assert rec and rec["ip"] == "9.9.9.9" and proxycache.is_fresh(rec)
+    older = dict(rec, checked_at=int(_time.time()) - 100000, source="import")
+    assert proxycache.put_import(link, older)["source"] == "local"
+    # 同出口警告：同链接、同 IP 不同链接、直连共用
+    taps = [{"id": "a", "name": "A", "proxy_link": "L1"},
+            {"id": "b", "name": "B", "proxy_link": "L1"},
+            {"id": "c", "name": "C", "proxy_link": "L2"},
+            {"id": "d", "name": "D", "proxy_link": ""},
+            {"id": "e", "name": "E", "proxy_link": ""}]
+    recs = {"L1": {"ok": True, "ip": "1.1.1.1"}, "L2": {"ok": True, "ip": "1.1.1.1"}}
+    w = compute_warnings(taps, recs)
+    assert w["a"][0]["type"] == "same_link" and w["a"][1]["type"] == "same_exit"
+    assert w["c"][0]["type"] == "same_exit" and w["c"][0]["with"] == ["A", "B"]
+    assert w["d"][0]["type"] == "direct_shared"
+    # 导出带出口记录、导入恢复缓存
+    tap = store.create_tap({"name": "exit-port", "proxy_link": link})
+    out = transfer.export_package([tap["id"]], "config", lambda _id: False)
+    import zipfile as _zf
+    with _zf.ZipFile(out) as z:
+        man = json.loads(z.read("manifest.json").decode("utf-8"))
+    assert man["taps"][0]["exit"]["ip"] == "9.9.9.9", man["taps"][0]
+    created = transfer.import_package(out)
+    rec2 = proxycache.get(link)
+    assert created and rec2 and rec2["ip"] == "9.9.9.9"
+    print("test_v110_api_cdp_exit PASS")
+
+
+def test_v111_numbers():
+    """v1.1.1 环境编号：创建递增、删除不复用、全删后继续、按号可查、
+    更新不改号、存量无号按创建时间补号。"""
+    from cilantrotab import server as srv
+    a = store.create_tap({"name": "num-a"})
+    b = store.create_tap({"name": "num-b"})
+    c = store.create_tap({"name": "num-c"})
+    assert b["num"] == a["num"] + 1 and c["num"] == b["num"] + 1
+    store.delete_tap(b["id"])
+    d = store.create_tap({"name": "num-d"})
+    assert d["num"] == c["num"] + 1, "删号后复用了"
+    assert store.get_tap_by_num(a["num"])["id"] == a["id"]
+    assert srv.resolve_tap_ref(str(a["num"])) == a["id"]
+    assert srv.resolve_tap_ref("#" + str(a["num"])) == a["id"]
+    assert srv.resolve_tap_ref(a["id"]) == a["id"]
+    assert srv.resolve_tap_ref("999999") is None
+    upd = store.update_tap(a["id"], {"name": "num-a2", "num": 777})
+    assert upd["num"] == a["num"], "更新改了编号"
+    for t in (a, c, d):
+        store.delete_tap(t["id"])
+    e = store.create_tap({"name": "num-e"})
+    assert e["num"] == d["num"] + 1, "全删后计数器回退了"
+    # 存量补号：手工写一份无 num 的 taps.json，清掉计数器
+    import json as _json
+    raw = [{"id": "tap-91", "name": "old-1", "created_at": 100, "proxy_port": 18091},
+           {"id": "tap-92", "name": "old-2", "created_at": 50, "proxy_port": 18092}]
+    from cilantrotab import paths as _paths
+    _paths.store_file().write_text(_json.dumps(raw), encoding="utf-8")
+    _paths.app_home().joinpath("tap-seq.json").unlink(missing_ok=True)
+    taps = store.list_taps()
+    by_id = {t["id"]: t for t in taps}
+    assert by_id["tap-92"]["num"] == 1 and by_id["tap-91"]["num"] == 2, by_id
+    f = store.create_tap({"name": "num-f"})
+    assert f["num"] == 3
+    print("test_v111_numbers PASS")
+
+
+def test_v112_cdp_fixed_port():
+    # validate_tap 对 cdp_port 的规范化
+    t1 = store.validate_tap({"name": "a", "cdp_port": "12345"})
+    assert t1["cdp_port"] == 12345
+    t2 = store.validate_tap({"name": "a", "cdp_port": 99999})
+    assert t2["cdp_port"] == 0
+    t3 = store.validate_tap({"name": "a", "cdp_port": -5})
+    assert t3["cdp_port"] == 0
+    t4 = store.validate_tap({"name": "a"})
+    assert t4["cdp_port"] == 0
+    # pick_port：0 -> 随机空闲口；空闲的指定口 -> 原样；被占用的指定口 -> 换新口
+    from cilantrotab import cdp as cdp_mod
+    p0 = cdp_mod.pick_port(0)
+    assert p0 > 0 and cdp_mod.port_free(p0)
+    p1 = cdp_mod.free_port()
+    assert cdp_mod.pick_port(p1) == p1
+    import socket as _s
+    hold = _s.socket(); hold.bind(("127.0.0.1", 0))
+    busy = int(hold.getsockname()[1])
+    p2 = cdp_mod.pick_port(busy)
+    assert p2 != busy and p2 > 0
+    hold.close()
+    # 导出配置不带 cdp_port（导入到新机器重新分配）
+    from cilantrotab import transfer
+    cfg = transfer._export_config({"id": "x", "name": "n", "cdp_port": 23456, "seed": "1"})
+    assert "cdp_port" not in cfg
+
+
+def test_v112_api_settings():
+    # 新模型：api_enabled 总开关 + 外部令牌 + 内部凭证；旧文件自动迁移
+    import json as _json
+    from cilantrotab import server as srv
+    f = srv._api_settings_file()
+    f.write_text(_json.dumps({"enabled": True, "token": "ext-old-1234"}), encoding="utf-8")
+    s = srv.load_api_settings()
+    assert s["api_enabled"] is True and s["token"] == "ext-old-1234" and s["internal"] == ""
+    s2 = srv.ensure_api_settings()
+    assert s2["token"] == "ext-old-1234" and len(s2["internal"]) >= 16
+    s3 = srv.load_api_settings()
+    assert s3["internal"] == s2["internal"] and s3["api_enabled"] is True
+    # 全新文件：默认关，令牌与内部凭证都生成且互不相同
+    f.write_text("{}", encoding="utf-8")
+    s4 = srv.ensure_api_settings()
+    assert s4["api_enabled"] is False and s4["token"] and s4["internal"] and s4["token"] != s4["internal"]
+
+
 if __name__ == "__main__":
     test_webrtc_and_follow_fields()
     for name, fn in sorted({k: v for k, v in globals().items() if k.startswith("test_")}.items()):
         fn()
         print(f"  ok {name}")
     print("ALL PASS")
+
+
