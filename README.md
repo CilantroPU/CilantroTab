@@ -151,4 +151,4 @@ Sincere thanks to their authors and maintainers!
 
 ![Visitor count](https://komarev.com/ghpvc/?username=CilantroPU&style=flat-square)
 
-[PolyForm Noncommercial 1.0.0](LICENSE)
+[MIT](LICENSE)
