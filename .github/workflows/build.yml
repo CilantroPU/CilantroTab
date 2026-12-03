@@ -1,13 +1,13 @@
 name: build
 
-# 创建 Release 并挂载构建成品需要写权限（新仓库默认令牌只读，不声明会报
+# 创建 Release 并挂载构建输出需要写权限（新仓库默认令牌只读，不声明会报
 # "Resource not accessible by integration"）。
 permissions:
   contents: write
 
-# 发布（打 v* 标签）：只构建 Windows x64 与 Linux amd64 两个成品。
+# 发布（打 v* 标签）：只构建 Windows x64 与 Linux amd64 两个输出。
 # ARM 用户（Apple 芯片 Mac / Linux ARM64）：在 Actions 页手动运行本工作流，
-# 选择 macos / linux-arm 自行构建，成品在该次运行的 Artifacts 里下载。
+# 选择 macos / linux-arm 自行构建，输出在该次运行的 Artifacts 里下载。
 on:
   push:
     tags: ["v*"]
