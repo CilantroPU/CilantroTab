@@ -149,4 +149,4 @@ bash build/build-linux.sh
   </picture>
 </a>
 
-[PolyForm Noncommercial 1.0.0](LICENSE)
+[MIT](LICENSE)
