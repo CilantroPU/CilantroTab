@@ -1,3 +1,66 @@
+v1.0.4
+- AI agent access, end to end:
+  * The local API is now behind a real master switch (sidebar
+    "Local API (Agent access)", off by default). Off = external
+    calls are rejected (403 with guidance); on = every call must
+    carry the API token (401 with guidance otherwise). The
+    console itself uses a separate internal credential and is
+    unaffected; the full token can only be revealed to the
+    console (copy button).
+  * API documentation ships in Chinese and English, inside the
+    client (apidocs) and in the repo (docs/API.md, API.en.md);
+    an agent SKILL.md is included for agent skill directories.
+  * CDP: each profile can opt in to a CDP debug port (localhost
+    only). The port is fixed per profile - assigned on the first
+    CDP-enabled start and reused afterwards (replaced and
+    remembered if taken); the ws path still changes per start.
+    The address is visible in the UI: a CDP:<port> chip in the
+    list (click to copy the ws address), a live line in the
+    editor, and a CDP row on the profile self-check card.
+- Profile numbers: every profile gets a permanent number (#N)
+  at creation - never reused after deletion - shown in the list,
+  matched exactly by search (type 3 or #3), listed in the quit
+  dialog, and accepted everywhere the API takes an <id>.
+- Proxy protocol & exit check: saving or starting a profile
+  probes its proxy once per proxy (protocol type, encrypted or
+  plaintext, exit IP/region/timezone) and caches the record;
+  plaintext proxies (HTTP / bare SOCKS) get a yellow tag. Exit
+  records are reused by follow-proxy and travel inside .cttap
+  exports. Profiles sharing one proxy link, the same measured
+  exit IP, or no proxy at all get a shared-exit warning (list
+  and API warnings field; advisory only, never blocking).
+  Existing libraries get a one-time background backfill.
+- Editor & settings polish:
+  * "Advanced settings" renamed to "More settings" and relaid
+    out: labels above full-width segmented bars; pure on/off
+    items (Disable WebGPU - moved out of the noise group - Do
+    Not Track, CDP debug) are sliding switches in one row; the
+    noise group's five items spread evenly over the box height.
+  * Language/timezone pickers are now custom dropdowns that
+    follow the app theme (no more white panel in dark mode),
+    open with the full list, filter as you type, and still
+    accept free-typed custom values.
+  * Editor card widened (760px) with shrinkable columns, and
+    clicking a field's label area no longer activates the
+    control below it.
+  * Segmented controls: the selected segment is now a solid
+    bright green, clearly visible in both themes.
+- Window & startup:
+  * Maximize now fits the monitor's work area instead of
+    covering the Windows taskbar.
+  * Startup splash text is now "loading resources".
+  * Quitting always asks first: with profiles running, the
+    dialog lists them by number and name; with none running it
+    asks "Are you sure you want to quit?".
+  * No more leftover CilantroTab.exe after quit: the main
+    process reaps the frame-layer child on exit, and the frame
+    layer also exits on its own once its parent is gone.
+- Sidebar: widened to 284px so the English API buttons fit on
+  one row; the watermark now sits right above the API block's
+  divider line (and hides while an update card is shown).
+- Fixed: the API status line not switching language with the
+  rest of the UI.
+
 v1.0.3
 - Language and timezone fields now carry full lists: 115 locales
   and the complete IANA timezone set (496 zones), both as
@@ -308,7 +371,7 @@ v0.16.6 指定文字着色（取代 v0.16.5 的全量改蓝）
 v0.16.7 构建时就把 EBWebView 铺进 data
 ------------------------------------------
 - build.bat 组装便携包时，若 data 里还没有 EBWebView，直接把种子解开
-  铺进 data\webview——构建成品（文件夹和 zip）里 data 不再是空的，
+  铺进 data\webview——构建输出（文件夹和 zip）里 data 不再是空的，
   没打开过就带着 EBWebView。程序首启铺种子作为第二层保留（安装版/
   其他构建方式时兜底）。
 

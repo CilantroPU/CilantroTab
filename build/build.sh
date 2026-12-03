@@ -1,7 +1,7 @@
 #!/bin/bash
-# CilantroTab macOS 一键打包（Apple 芯片 / Intel 均可构建，成品架构 = 构建机架构）
+# CilantroTab macOS 一键打包（Apple 芯片 / Intel 均可构建，输出架构 = 构建机架构）
 # 用法：在项目根目录执行  bash build/build.sh
-# 成品：build/release/CilantroTab-mac-portable.zip（内含 CilantroTab.app + portable.txt）
+# 输出：build/release/CilantroTab-mac-portable.zip（内含 CilantroTab.app + portable.txt）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
