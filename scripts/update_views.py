@@ -54,7 +54,7 @@ def render(days: list[str], counts: list[int], dark: bool, out: Path) -> None:
         bg, fg, muted, grid, axis, line = "#0d1117", "#e6edf3", "#8b949e", "#21262d", "#30363d", "#2fd67c"
     else:
         bg, fg, muted, grid, axis, line = "#ffffff", "#1f2328", "#59636e", "#e3e8ee", "#d1d9e0", "#1f883d"
-    W, H, L, R, T, B = 820, 420, 64, 20, 44, 40
+    W, H, L, R, T, B = 820, 440, 64, 20, 44, 56
     iw, ih = W - L - R, H - T - B
     cum, s = [], 0
     for v in counts:
@@ -98,7 +98,7 @@ def render(days: list[str], counts: list[int], dark: bool, out: Path) -> None:
             if ym not in seen_months:
                 seen_months.add(ym)
                 parts.append(
-                    f'<text x="{X(i):.0f}" y="{H - 12}" fill="{muted}" font-size="11" '
+                    f'<text x="{X(i):.0f}" y="{T + ih + 22}" fill="{muted}" font-size="11" '
                     f'text-anchor="middle" font-family="sans-serif">{d[5:7]}/{d[:4]}</text>')
     else:
         parts.append(
