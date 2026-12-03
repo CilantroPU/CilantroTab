@@ -7,7 +7,7 @@ A local multi-environment fingerprint browser client with **native support for m
 **Not just for humans — for AI agents too.** CilantroTab exposes a complete local API and CDP debugging access: an agent reads the API documentation once, then creates and starts profiles and takes over pages on its own — all you do is flip one switch in the sidebar.
 
 <details>
-<summary><b>✨ Features</b></summary>
+<summary><h2>✨ Features</h2></summary>
 
 - **Native encrypted protocols** — powered by sing-box: VLESS (incl. REALITY), AnyTLS, Hysteria2, TUIC, VMess, Trojan, Shadowsocks and more, pasted straight from share links, one independent exit per environment. Unlike most fingerprint browsers, which only accept HTTP / SOCKS5 and force you to convert nodes into local ports in a separate proxy client first
 - **AI agent access** — the local API covers every profile operation: create, read, update, delete, start / stop, batch delete, export / import. Each profile's CDP debug port is fixed per profile, so Playwright, Puppeteer and similar tools can connect directly and drive pages. The API documentation lives inside the client for the agent to read, and a `SKILL.md` guide is included — drop it into an agent's skills directory and it knows how to use CilantroTab. The API has a master switch plus token authentication: off by default, so nothing can call it; once on, requests without the token are rejected
@@ -22,7 +22,7 @@ A local multi-environment fingerprint browser client with **native support for m
 </details>
 
 <details>
-<summary><b>🔌 Supported protocols</b></summary>
+<summary><h2>🔌 Supported protocols</h2></summary>
 
 | Protocol | Share link | Notes |
 |---|---|---|
@@ -41,7 +41,7 @@ Paste any share link into an environment and it just works — each environment 
 </details>
 
 <details>
-<summary><b>🤖 A local agent takes over the fingerprint browser</b></summary>
+<summary><h2>🤖 A local agent takes over the fingerprint browser</h2></summary>
 
 Connecting an agent to CilantroTab:
 
@@ -62,7 +62,7 @@ Full API documentation: [docs/API.en.md](docs/API.en.md)
 </details>
 
 <details>
-<summary><b>🔒 Privacy & your nodes</b></summary>
+<summary><h2>🔒 Privacy & your nodes</h2></summary>
 
 - **Your proxy links stay local**: stored in the local data directory, never sent to any server — this project has no server and no account system
 - **Local API off by default**: when on, a token is required and it listens on 127.0.0.1 only; the console itself uses a separate internal credential, independent of the token given to agents
@@ -73,7 +73,7 @@ Full API documentation: [docs/API.en.md](docs/API.en.md)
 </details>
 
 <details>
-<summary><b>📊 Field test</b></summary>
+<summary><h2>📊 Field test</h2></summary>
 
 An environment on an AnyTLS Los Angeles node, with "follow proxy" enabled — timezone and language auto-aligned to the exit (America/Los_Angeles / en-US):
 
@@ -90,7 +90,7 @@ BrowserScan — fingerprint authenticity 100%, not detected as a proxy, not flag
 </details>
 
 <details>
-<summary><b>🛠 Build from source</b></summary>
+<summary><h2>🛠 Build from source</h2></summary>
 
 **Windows** (Python 3.11+ required; build.bat detects and guides installation):
 
@@ -115,7 +115,7 @@ Output: `build/release/CilantroTab-linux-portable.tar.gz`. Requires WebKitGTK at
 </details>
 
 <details>
-<summary><b>📁 Project structure</b></summary>
+<summary><h2>📁 Project structure</h2></summary>
 
 | Directory | Purpose |
 |---|---|
