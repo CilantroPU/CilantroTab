@@ -1,9 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="420">
 <rect width="820" height="420" fill="#0d1117"/>
 <text x="410" y="26" fill="#e6edf3" font-size="16" font-weight="600" text-anchor="middle" font-family="sans-serif">Repository Views</text>
-<text x="410" y="210" fill="#8b949e" font-size="14" text-anchor="middle" font-family="sans-serif">Collecting data…</text>
+<line x1="64" y1="380" x2="800" y2="380" stroke="#21262d"/><text x="56" y="384" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">0</text>
+<line x1="64" y1="296" x2="800" y2="296" stroke="#21262d"/><text x="56" y="300" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">16</text>
+<line x1="64" y1="212" x2="800" y2="212" stroke="#21262d"/><text x="56" y="216" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">32</text>
+<line x1="64" y1="128" x2="800" y2="128" stroke="#21262d"/><text x="56" y="132" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">49</text>
+<line x1="64" y1="44" x2="800" y2="44" stroke="#21262d"/><text x="56" y="48" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">65</text>
+<path d="M64.0,380.0 L64.0,380.0 L120.6,380.0 L177.2,380.0 L233.8,380.0 L290.5,380.0 L347.1,380.0 L403.7,380.0 L460.3,380.0 L516.9,380.0 L573.5,380.0 L630.2,380.0 L686.8,380.0 L743.4,380.0 L800.0,68.9 L800.0,380 L64.0,380 Z" fill="#2fd67c" opacity="0.12"/>
+<polyline points="64.0,380.0 120.6,380.0 177.2,380.0 233.8,380.0 290.5,380.0 347.1,380.0 403.7,380.0 460.3,380.0 516.9,380.0 573.5,380.0 630.2,380.0 686.8,380.0 743.4,380.0 800.0,68.9" fill="none" stroke="#2fd67c" stroke-width="2.2"/>
+<text x="64" y="408" fill="#8b949e" font-size="11" text-anchor="middle" font-family="sans-serif">11/2026</text>
+<text x="743" y="408" fill="#8b949e" font-size="11" text-anchor="middle" font-family="sans-serif">12/2026</text>
 <line x1="64" y1="44" x2="64" y2="380" stroke="#30363d"/>
 <line x1="64" y1="380" x2="800" y2="380" stroke="#30363d"/>
 <text x="16" y="212.0" fill="#8b949e" font-size="11" font-family="sans-serif" transform="rotate(-90 16 212.0)" text-anchor="middle">Total views</text>
-<text x="800" y="408" fill="#2fd67c" font-size="11" font-family="sans-serif" text-anchor="end">total 0 · today 0</text>
+<text x="800" y="408" fill="#2fd67c" font-size="11" font-family="sans-serif" text-anchor="end">total 60 · today 60</text>
 </svg>
