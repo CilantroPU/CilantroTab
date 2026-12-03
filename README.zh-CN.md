@@ -7,7 +7,7 @@
 **不止给人用——也给 AI Agent 用。** CilantroTab 开放完整的本地 API 与 CDP 调试接入：Agent 读一遍接口文档，就能自己创建、启动环境并接管页面操作，而你只需要在侧栏打开一个开关。
 
 <details>
-<summary><b>✨ 特性</b></summary>
+<summary><h2>✨ 特性</h2></summary>
 
 - **加密协议原生支持**：内置 sing-box 驱动，VLESS（含 REALITY）、AnyTLS、Hysteria2、TUIC、VMess、Trojan、Shadowsocks 等现代加密协议可直接粘贴分享链接使用，每个环境独立出口、互不干扰。不像常见指纹浏览器只认 HTTP / SOCKS5——用节点还要先在代理软件里转成本地端口，再逐个环境填
 - **AI Agent 直连**：本地 API 开放全部环境操作——增删改查、启动 / 停止、批量删除、导出 / 导入；环境的 CDP 调试端口按环境固定，Playwright、Puppeteer 等工具可直接连接接管页面。接口文档就在客户端里，Agent 打开即读；另附 `SKILL.md` 说明书，放进 Agent 的技能目录即会使用。API 带总开关与令牌鉴权：默认关闭，不用时谁也调不动；开启后无令牌一律拒绝
@@ -22,7 +22,7 @@
 </details>
 
 <details>
-<summary><b>🔌 支持的协议</b></summary>
+<summary><h2>🔌 支持的协议</h2></summary>
 
 | 协议 | 分享链接 | 说明 |
 | --- | --- | --- |
@@ -41,7 +41,7 @@
 </details>
 
 <details>
-<summary><b>🤖 本地 Agent 接管指纹浏览器</b></summary>
+<summary><h2>🤖 本地 Agent 接管指纹浏览器</h2></summary>
 
 Agent 接入 CilantroTab：
 
@@ -62,7 +62,7 @@ POST /api/taps/3/stop           → 停止环境
 </details>
 
 <details>
-<summary><b>🔒 隐私与节点安全</b></summary>
+<summary><h2>🔒 隐私与节点安全</h2></summary>
 
 - **节点链接存在本地**：保存在本机数据目录，不经过任何服务器——本项目没有服务器，也没有账号系统
 - **本地 API 默认关闭**：开启后必须带令牌，且只监听 `127.0.0.1`；控制台自身走独立内部凭证，与给 Agent 的令牌互不影响
@@ -73,7 +73,7 @@ POST /api/taps/3/stop           → 停止环境
 </details>
 
 <details>
-<summary><b>📊 实测效果</b></summary>
+<summary><h2>📊 实测效果</h2></summary>
 
 环境使用 AnyTLS 洛杉矶节点，开启「跟随代理」后时区与语言自动对齐出口（America/Los\_Angeles / en-US）：
 
@@ -90,7 +90,7 @@ BrowserScan 检测——指纹真实度 100%，未识别为代理、未判定为
 </details>
 
 <details>
-<summary><b>🛠 从源码构建</b></summary>
+<summary><h2>🛠 从源码构建</h2></summary>
 
 **Windows**（需要 Python 3.11+，build.bat 会自动检测/引导安装）：
 
@@ -115,7 +115,7 @@ bash build/build-linux.sh
 </details>
 
 <details>
-<summary><b>📁 项目结构</b></summary>
+<summary><h2>📁 项目结构</h2></summary>
 
 | 目录 | 用途 |
 | --- | --- |
