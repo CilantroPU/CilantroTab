@@ -4,16 +4,25 @@ English | [简体中文](README.zh-CN.md)
 
 A local multi-environment fingerprint browser client with **native support for modern encrypted proxy protocols such as VLESS, AnyTLS and Hysteria2** — paste a share link, and each environment gets its own proxy exit, no separate proxy client in between. Each environment gets its own browser profile directory and fingerprint parameters. The management UI is a desktop window (WebView2 hosting a local page) — no server required.
 
-## Features
+**Not just for humans — for AI agents too.** CilantroTab exposes a complete local API and CDP debugging access: an agent reads the API documentation once, then creates and starts profiles and takes over pages on its own — all you do is flip one switch in the sidebar.
+
+<details>
+<summary><b>✨ Features</b></summary>
 
 - **Native encrypted protocols** — powered by sing-box: VLESS (incl. REALITY), AnyTLS, Hysteria2, TUIC, VMess, Trojan, Shadowsocks and more, pasted straight from share links, one independent exit per environment. Unlike most fingerprint browsers, which only accept HTTP / SOCKS5 and force you to convert nodes into local ports in a separate proxy client first
-- **Fingerprint isolation** — built on fingerprint-chromium 148 (SHA256-pinned). Each environment derives an independent fingerprint from its seed — Canvas, audio and WebGL personas all differ between environments, and stay stable across launches of the same environment. Once upstream fixes the newer release's defects, a kernel update will be pushed
+- **AI agent access** — the local API covers every profile operation: create, read, update, delete, start / stop, batch delete, export / import. Each profile's CDP debug port is fixed per profile, so Playwright, Puppeteer and similar tools can connect directly and drive pages. The API documentation lives inside the client for the agent to read, and a `SKILL.md` guide is included — drop it into an agent's skills directory and it knows how to use CilantroTab. The API has a master switch plus token authentication: off by default, so nothing can call it; once on, requests without the token are rejected
+- **Profile numbers** — every profile gets a permanent, never-reused number at creation (delete all 100, the next one is still 101). The list, search (type `3` or `#3` for an exact match), the quit dialog and the API all address profiles by number — just tell your agent "open profile 3"
+- **Protocol & exit probing** — saving a profile automatically probes its proxy: protocol type, whether it is encrypted, exit IP and geography, shown right in the profile list. When several profiles share one proxy link, or measure the same exit IP, you get a warning — no more silent multi-account collisions (advisory only, never blocking)
+- **Fingerprint isolation** — built on fingerprint-chromium 148 (SHA256-verified). Each environment derives an independent fingerprint from its seed — Canvas, audio and WebGL personas all differ between environments, and stay stable across launches of the same environment. Once upstream fixes the newer release's defects, an optional kernel update will be offered
 - **Follow proxy** — language and timezone can follow the proxy exit with one toggle: on save, the app dials through the proxy, resolves the exit's geography and aligns both automatically — no more "IP in Los Angeles, timezone in New York"
 - **Fingerprint controls** — hardware-noise toggles (WebGL / Canvas / AudioContext / ClientRects / fonts), CPU core count, hardware acceleration, Do Not Track, and a WebRTC policy that can disable non-proxied UDP to prevent real-IP leaks
-- **Environment management** — batch open/delete, groups, tags, favorites; environments export to `.cttap` packages (config-only or full migration with login state) and import on another machine
+- **Environment management** — batch open/delete, groups, tags, favorites; environments export to `.cttap` packages (config-only or full migration with login state) and import on another machine — exit probe results travel with the package, so the new machine does not need to re-measure
 - **Updates** — kernel and sing-box check official GitHub Releases only, notify-only, never forced. The 150 kernel has a known Canvas crash defect; the app warns about it explicitly and stays pinned to 148
 
-## Supported protocols
+</details>
+
+<details>
+<summary><b>🔌 Supported protocols</b></summary>
 
 | Protocol | Share link | Notes |
 |---|---|---|
@@ -29,14 +38,42 @@ A local multi-environment fingerprint browser client with **native support for m
 
 Paste any share link into an environment and it just works — each environment runs through its own sing-box exit with automatically assigned local ports, no manual port mapping.
 
-## Privacy & your nodes
+</details>
 
-- **Your proxy links live only on your own machine**: stored in the local data directory, never sent to any server — this project has no server and no account system
+<details>
+<summary><b>🤖 A local agent takes over the fingerprint browser</b></summary>
+
+Connecting an agent to CilantroTab:
+
+1. Turn on the **Enable API** switch in the sidebar's "Local API (Agent access)" block, and give the token to your agent;
+2. Have the agent read the API documentation at `http://127.0.0.1:60606/apidocs.en.html` (or open "API docs" inside the client) — endpoints, token usage and CDP wiring are all in there; or drop the repo's `agent-skill/SKILL.md` into its skills directory;
+3. The agent can then address profiles by number and take over pages via CDP:
+
+```
+POST /api/taps/3/start          → Start profile #3; the response carries cdp.ws
+GET  /api/taps/3                → Profile detail: exit, fingerprint, CDP address
+POST /api/taps/3/stop           → Stop the profile
+```
+
+**The API manages profiles (create, start, stop, edit); CDP manages pages (click, type, read).** The interface binds 127.0.0.1 only; with the switch off or a wrong token, calls are rejected.
+
+Full API documentation: [docs/API.en.md](docs/API.en.md)
+
+</details>
+
+<details>
+<summary><b>🔒 Privacy & your nodes</b></summary>
+
+- **Your proxy links stay local**: stored in the local data directory, never sent to any server — this project has no server and no account system
+- **Local API off by default**: when on, a token is required and it listens on 127.0.0.1 only; the console itself uses a separate internal credential, independent of the token given to agents
 - **Zero telemetry**: nothing is collected or reported. The app's only outbound requests are update checks and downloads from official GitHub Releases (SHA256-verified), and — when Follow proxy is on — a geo lookup made through your own proxy
 - **Open source, verifiable**: all code is public; audit it or build it yourself instead of taking the author's word for it
-- **One caution**: exported `.cttap` packages contain your proxy links (full packages also contain login state) — treat them like passwords and don't share them publicly
+- **Caution**: exported `.cttap` packages contain your proxy links (full packages also contain login state) — treat them like passwords and don't share them publicly
 
-## Field test
+</details>
+
+<details>
+<summary><b>📊 Field test</b></summary>
 
 An environment on an AnyTLS Los Angeles node, with "follow proxy" enabled — timezone and language auto-aligned to the exit (America/Los_Angeles / en-US):
 
@@ -50,7 +87,10 @@ BrowserScan — fingerprint authenticity 100%, not detected as a proxy, not flag
 
 > Note: geolocation databases disagree on some exit IPs. Follow-proxy uses the database the app queries; if a checker site you use locates the exit differently, turn follow off for that field and set the timezone manually.
 
-## Build
+</details>
+
+<details>
+<summary><b>🛠 Build from source</b></summary>
 
 **Windows** (Python 3.11+ required; build.bat detects and guides installation):
 
@@ -72,17 +112,23 @@ Output: `build/release/CilantroTab-linux-portable.tar.gz`. Requires WebKitGTK at
 
 > Cloud-built binaries are unsigned; Windows SmartScreen may warn on first run — choose "More info → Run anyway".
 
-## Project structure
+</details>
+
+<details>
+<summary><b>📁 Project structure</b></summary>
 
 | Directory | Purpose |
 |---|---|
 | `app/` | Application source: entry point, the core package (environment store, proxy parsing + sing-box scheduling, kernel download, process launcher, local service) and the web UI |
+| `agent-skill/` | The agent access guide (SKILL.md) |
 | `assets/` | App icons (icon.ico / icon.png) |
 | `build/` | Build scripts for Windows / Linux / macOS, the installer script and release notes |
-| `docs/` | Documentation assets (images) |
+| `docs/` | Documentation and assets (API docs, images) |
 | `scripts/` | Maintenance scripts (the repository-views chart generator) |
 | `tests/` | Core logic self-tests: `python tests/test_core.py` |
 | `.github/` | GitHub Actions workflows for cloud builds |
+
+</details>
 
 ## Acknowledgements
 
@@ -106,4 +152,3 @@ Sincere thanks to their authors and maintainers!
 ![Visitor count](https://komarev.com/ghpvc/?username=CilantroPU&style=flat-square)
 
 [MIT](LICENSE)
-
