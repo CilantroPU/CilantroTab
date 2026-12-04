@@ -45,6 +45,7 @@ cd "$ROOT/app"
   --distpath "$BUILD/dist-linux" --workpath "$BUILD/pyi-work-linux" --specpath "$BUILD" \
   --add-data "$ROOT/app/cilantrotab/web:cilantrotab/web" \
   --add-data "$ROOT/app/cilantrotab/kernel.json:cilantrotab" \
+  --add-data "$ROOT/app/cilantrotab/persona_catalog.json:cilantrotab" \
   --add-data "$ROOT/app/cilantrotab/ebwebview-seed.zip:cilantrotab" \
   --add-data "$ROOT/app/cilantrotab/splash-icon.png:cilantrotab" \
   main.py >>"$LOG" 2>&1

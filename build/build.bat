@@ -121,7 +121,7 @@ python -c "import tkinter" >>"%LOG%" 2>&1
 if errorlevel 1 echo [WARN] tkinter not importable in the build Python - the GUI will fall back to the web console. See build.log.
 echo [1/3] Building CilantroTab.exe with PyInstaller ...
 pushd "%ROOT%\app"
-python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all webview --collect-all pythonnet --collect-all clr_loader --name CilantroTab --icon "%ROOT%\assets\icon.ico" --distpath "%BUILD%\dist" --workpath "%BUILD%\pyi-work" --specpath "%BUILD%" --add-data "%ROOT%\app\cilantrotab\web;cilantrotab\web" --add-data "%ROOT%\app\cilantrotab\kernel.json;cilantrotab" --add-data "%ROOT%\app\cilantrotab\ebwebview-seed.zip;cilantrotab" --add-data "%ROOT%\app\cilantrotab\splash-icon.png;cilantrotab" main.py >>"%LOG%" 2>&1
+python -m PyInstaller --noconfirm --clean --onedir --windowed --collect-all webview --collect-all pythonnet --collect-all clr_loader --name CilantroTab --icon "%ROOT%\assets\icon.ico" --distpath "%BUILD%\dist" --workpath "%BUILD%\pyi-work" --specpath "%BUILD%" --add-data "%ROOT%\app\cilantrotab\web;cilantrotab\web" --add-data "%ROOT%\app\cilantrotab\kernel.json;cilantrotab" --add-data "%ROOT%\app\cilantrotab\persona_catalog.json;cilantrotab" --add-data "%ROOT%\app\cilantrotab\ebwebview-seed.zip;cilantrotab" --add-data "%ROOT%\app\cilantrotab\splash-icon.png;cilantrotab" main.py >>"%LOG%" 2>&1
 set "PYI_ERR=%ERRORLEVEL%"
 popd
 if not "%PYI_ERR%"=="0" (

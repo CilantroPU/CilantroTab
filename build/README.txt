@@ -1,3 +1,47 @@
+v1.1.0
+- Fingerprint signal allocation: a profile created with an automatic
+  seed now receives a seed from a factory-measured catalog (1,439
+  seeds measured on the pinned 148 kernel: GPU model, device
+  memory, audio, CPU cores), so no two auto-created profiles share
+  the same fingerprint signal set. Assignment is a table lookup -
+  creation stays instant and the profile is final the moment it
+  is created (no check to wait for).
+- Profiles outside the catalog (manual seed, imported profiles,
+  non-Windows platforms, or after editing seed/platform fields)
+  are measured once in the background with a throwaway profile
+  and recorded. While measuring, the Start button is disabled:
+  "Creating..." for new profiles, "Loading..." for existing
+  profiles being registered after the upgrade. Starts are refused
+  (HTTP 409) during the check, and a hard 10-second cap releases
+  the profile anyway - it can never stay locked.
+- Existing profiles are never modified by the upgrade: only a
+  fingerprint-signal record is added; seeds, settings and browser
+  data stay untouched.
+- Pre-open proxy check (console): starting a profile now tests its
+  saved proxy first. Reachable = opens as before; unreachable = a
+  dialog shows the protocol, server and the concrete failure and
+  asks whether to open anyway (an open profile has no network).
+  Batch open tests each selected profile and summarizes all
+  failures in a single dialog ("Open all anyway" / "Open only the
+  working ones"). Direct (no-proxy) profiles are never tested.
+- Agent/API starts are never blocked: for external (token) callers
+  the server tests the proxy before starting and returns the
+  result in the start response's "probe" field; the caller decides.
+- Save flow rework:
+  * Editing without changing anything: Save just closes the
+    editor - no dialog, no request.
+  * Editing with changes: one confirmation ("You have made
+    changes to this profile. Save them?"); when a proxy is set,
+    the pre-save connection test still runs and its one-line
+    result is appended to the same dialog.
+  * Creating: no confirmation. A failed proxy test still asks
+    (that counts as an error); a missing profile name blocks the
+    save with a notice and focuses the name field (also when an
+    edit clears the name).
+- /api/proxy/test responses now include server and server_port.
+- API docs and the agent skill document the persona_status field
+  and the 409 behaviour.
+
 v1.0.4
 - AI agent access, end to end:
   * The local API is now behind a real master switch (sidebar
