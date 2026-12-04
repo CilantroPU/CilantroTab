@@ -51,7 +51,7 @@
   <tr><td><span class="m">PUT</span> /api/taps/&lt;id&gt;</td><td>修改环境</td></tr>
   <tr><td><span class="m">DELETE</span> /api/taps/&lt;id&gt;</td><td>删除环境（先停后删）</td></tr>
   <tr><td><span class="m">POST</span> /api/taps/delete</td><td>批量删除：<code>{ids: [...]}</code></td></tr>
-  <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/start</td><td>启动环境，返回运行状态（开了 CDP 时含 cdp 地址）</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/start</td><td>启动环境，返回运行状态（开了 CDP 时含 cdp 地址）。经 API 启动时，服务端会先拨测该环境的代理并把结果放在响应的 probe 字段（ok / ip / protocol / error 等）；拨测不通也照常启动，是否继续由调用方判断。指纹信号尚未定案的环境（persona_status=checking；persona 指种子派生的指纹信号组合：显卡、设备内存、音频、CPU 核数，多见于刚导入或刚手填种子的环境）启动会返回 409，稍等几秒待其变为 ready 再启动</td></tr>
   <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/stop</td><td>停止环境</td></tr>
   <tr><td><span class="m">POST</span> /api/taps/export</td><td>导出 .cttap：<code>{ids: [...], mode: "config" | "full"}</code>，再 GET /api/exports/&lt;文件名&gt; 下载</td></tr>
   <tr><td><span class="m">POST</span> /api/taps/import</td><td>multipart 上传 .cttap 文件导入</td></tr>

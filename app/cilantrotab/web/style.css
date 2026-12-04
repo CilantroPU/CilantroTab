@@ -282,6 +282,8 @@ button.primary.big { padding: 10px 22px; border-radius: 11px; }
 }
 .btn-start:hover { background: rgba(53, 195, 116, .12); box-shadow: 0 0 14px rgba(53, 195, 116, .28); }
 .btn-start:disabled { opacity: .5; box-shadow: none; }
+.btn-start.checking { color: var(--muted); border-color: var(--line); background: transparent; box-shadow: none; opacity: 1; font-size: 12px; white-space: nowrap; cursor: default; }
+.btn-start.checking:hover { background: transparent; box-shadow: none; }
 .btn-start.stop { background: transparent; color: #ff9d97; border-color: rgba(229, 83, 75, .7); }
 .btn-start.stop:hover { background: rgba(229, 83, 75, .1); box-shadow: 0 0 14px rgba(229, 83, 75, .22); }
 html[data-theme="light"] .btn-start { color: #17a05e; border-color: rgba(23, 160, 94, .75); }

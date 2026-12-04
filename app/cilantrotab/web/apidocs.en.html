@@ -51,7 +51,7 @@ never change, and are never reused after deletion, so addressing by number can n
   <tr><td><span class="m">PUT</span> /api/taps/&lt;id&gt;</td><td>Update a profile</td></tr>
   <tr><td><span class="m">DELETE</span> /api/taps/&lt;id&gt;</td><td>Delete a profile (stopped first)</td></tr>
   <tr><td><span class="m">POST</span> /api/taps/delete</td><td>Batch delete: <code>{ids: [...]}</code> (ids or numbers)</td></tr>
-  <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/start</td><td>Start a profile; returns runtime state (includes the cdp address when CDP is on)</td></tr>
+  <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/start</td><td>Start a profile; returns runtime state (includes the cdp address when CDP is on). API starts first test the profile's proxy and return the result in the response's probe field (ok / ip / protocol / error); a failed test never blocks the start - the caller decides Starting a profile whose fingerprint signals are not finalized yet (persona_status=checking; persona = the seed-derived fingerprint signal set: GPU, device memory, audio, CPU cores — typical right after an import or when a seed was entered manually) returns 409; wait a few seconds until it turns ready and retry.</td></tr>
   <tr><td><span class="m">POST</span> /api/taps/&lt;id&gt;/stop</td><td>Stop a profile</td></tr>
   <tr><td><span class="m">POST</span> /api/taps/export</td><td>Export a .cttap package: <code>{ids: [...], mode: "config" | "full"}</code>, then download via GET /api/exports/&lt;filename&gt;</td></tr>
   <tr><td><span class="m">POST</span> /api/taps/import</td><td>Multipart upload of a .cttap file to import</td></tr>

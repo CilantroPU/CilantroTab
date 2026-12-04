@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
-from . import paths, proxycache, singbox, store, sysinfo, transfer, updates
+from . import paths, persona, proxycache, singbox, store, sysinfo, transfer, updates
 from .kernel import KernelManager
 from .launcher import Launcher, LaunchError
 from .proxy import (COUNTRY_LOCALE, ProxyError, ProxyManager, geo_via_proxy,
@@ -210,7 +210,80 @@ class App:
         self._check_thread: threading.Thread | None = None
         self.ui_lang = "zh"  # 界面语言（前端切换时同步，自检页跟随）
         self.ui_theme = None  # 界面主题（前端每次 applyTheme 时同步；边框层进程来读，None=页面还没报到）
+        self.local_base = ""  # 本机控制台地址（serve 时注入；指纹信号量测要落在一个真实页面上读信号）
+        # 指纹信号量测队列：目录外的组合（手填种子/导入/老环境）逐个量一次并记录
+        self._measure_lock = threading.Lock()
+        self._measure_inflight: set[str] = set()
+        self._measure_queue: list[str] = []
+        self._measure_thread: threading.Thread | None = None
         self.start_update_check()
+
+    # ------------------------------------------------------------ 指纹信号量测
+    def ensure_measuring(self, tap: dict) -> None:
+        """指纹信号处于 checking 的环境排进量测队列（单线程逐个量，不抢资源）。"""
+        p = tap.get("persona") or {}
+        if p.get("status") != "checking":
+            return
+        with self._measure_lock:
+            if tap["id"] in self._measure_inflight:
+                return
+            self._measure_inflight.add(tap["id"])
+            self._measure_queue.append(tap["id"])
+            if self._measure_thread is None or not self._measure_thread.is_alive():
+                self._measure_thread = threading.Thread(
+                    target=self._measure_worker, daemon=True)
+                self._measure_thread.start()
+
+    def _measure_worker(self) -> None:
+        while True:
+            with self._measure_lock:
+                if not self._measure_queue:
+                    return
+                tap_id = self._measure_queue.pop(0)
+            try:
+                tap = store.get_tap(tap_id)
+                if tap and (tap.get("persona") or {}).get("status") == "checking":
+                    seed0 = tap.get("seed")
+                    src = (tap.get("persona") or {}).get("source") or "measured"
+                    try:
+                        sig = persona.measure_tap(tap, self.local_base or "http://127.0.0.1:60606/")
+                    except Exception:  # noqa: BLE001 - 量不到不挡使用，记为未量测
+                        sig = None
+                    cur = store.get_tap(tap_id)
+                    # 期间被改过种子/又进了 checking：以最新状态为准，不覆盖
+                    if (cur and cur.get("seed") == seed0
+                            and (cur.get("persona") or {}).get("status") == "checking"):
+                        if sig:
+                            store.set_persona(tap_id, {
+                                **sig, "source": src, "status": "ready",
+                                "since": int(time.time())})
+                        else:
+                            store.set_persona(tap_id, {
+                                "gpu": "", "mem": 0, "audio": "", "cores": 0,
+                                "source": "unmeasured", "status": "ready",
+                                "since": int(time.time())})
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                with self._measure_lock:
+                    self._measure_inflight.discard(tap_id)
+
+    def sweep_personas(self) -> None:
+        """启动巡检：老环境（无指纹信号记录）与上次没量完的环境，逐个量测记录。
+
+        只量不改：老环境的种子一个都不动，量到的组合记录在案，
+        之后自动分配会避开它们。
+        """
+        try:
+            for tap in store.list_taps():
+                if tap.get("persona") is None:
+                    store.set_persona(tap["id"], {
+                        "status": "checking", "source": "legacy",
+                        "since": int(time.time())})
+                    tap = store.get_tap(tap["id"]) or tap
+                self.ensure_measuring(tap)
+        except Exception:  # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------ 更新检测
     def start_update_check(self) -> None:
@@ -295,6 +368,7 @@ class App:
             v["exit"] = None
         ctx = warn_ctx if warn_ctx is not None else self._warn_ctx()
         v["warnings"] = ctx.get(str(tap.get("id")), [])
+        v["persona_status"] = persona.effective_status(tap)
         return v
 
     def list_taps(self) -> list[dict]:
@@ -640,6 +714,8 @@ def make_handler(app: App):
                         created = transfer.import_package(tmp)
                     finally:
                         tmp.unlink(missing_ok=True)
+                    for _t in created or []:
+                        app.ensure_measuring(_t)
                     return self._ok({"created": created})
                 if path == "/api/taps":
                     tap = store.create_tap(self._body_json())
@@ -647,6 +723,7 @@ def make_handler(app: App):
                     if patch:
                         tap = store.update_tap(tap["id"], patch)
                     app.ensure_probe(tap)
+                    app.ensure_measuring(tap)
                     view = app.tap_view(tap)
                     if finfo is not None:
                         view = view | {"follow": finfo}
@@ -667,6 +744,8 @@ def make_handler(app: App):
                         return self._ok({"success": False, "stage": "parse", "error": str(e)[:60]})
                     result = test_connection(outbound)
                     result["type"] = outbound.get("type")
+                    result["server"] = outbound.get("server") or ""
+                    result["server_port"] = outbound.get("server_port") or 0
                     if result.get("success"):
                         # 手动测试的结果顺手刷新出口缓存，同代理检测跟着受益
                         try:
@@ -688,6 +767,19 @@ def make_handler(app: App):
                     tap0 = store.get_tap(tap_id) if tap_id else None
                     if tap0 is None:
                         return self._err(404, "环境不存在")
+                    # 指纹信号还在 checking 的环境不许启动（种子未定案，先开会翻车）；
+                    # 超过 10 秒硬上限自动放行，effective_status 已处理
+                    if action == "start" and persona.effective_status(tap0) == "checking":
+                        if (tap0.get("persona") or {}).get("source") == "legacy":
+                            return self._err(409, "环境载入中，请稍候")
+                        return self._err(409, "环境创建中，请稍候")
+                    # 外部调用（Agent）：启动前先拨测一次，结果随响应返回，
+                    # 由调用方自行判断；控制台（内部凭证）不走这里，界面自己拨测
+                    probe_rec = None
+                    if action == "start" and getattr(self, "_auth_kind", "") == "external":
+                        link0 = str(tap0.get("proxy_link") or "").strip()
+                        if link0:
+                            probe_rec = probe_link(link0)
                     rt = app.launcher.start(tap_id) if action == "start" else app.launcher.stop(tap_id)
                     if action == "start":
                         # 出口记录缺失/过期时后台补测，不挡启动响应
@@ -696,7 +788,12 @@ def make_handler(app: App):
                             threading.Thread(target=probe_link, args=(link,),
                                              daemon=True).start()
                     tap = store.get_tap(tap_id)
-                    return self._ok(app.tap_view(tap) | rt)
+                    resp = app.tap_view(tap) | rt
+                    if probe_rec is not None:
+                        resp["probe"] = {k: probe_rec.get(k) for k in
+                                         ("ok", "ip", "country", "region", "timezone",
+                                          "protocol", "encrypted", "checked_at", "error")}
+                    return self._ok(resp)
                 return self._err(404, "接口不存在")
             except (ValueError, KeyError) as e:
                 return self._err(400, str(e))
@@ -723,6 +820,7 @@ def make_handler(app: App):
                 if patch:
                     tap = store.update_tap(tap["id"], patch)
                 app.ensure_probe(tap)
+                app.ensure_measuring(tap)
                 view = app.tap_view(tap)
                 if finfo is not None:
                     view = view | {"follow": finfo}
@@ -817,7 +915,9 @@ def _backfill_exits() -> None:
 def serve(port: int = 60606) -> tuple[ThreadingHTTPServer, App]:
     app = App()
     app.launcher.ui_base = f"http://127.0.0.1:{port}"
+    app.local_base = f"http://127.0.0.1:{port}/"
     httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(app))
     httpd.daemon_threads = True
     threading.Thread(target=_backfill_exits, daemon=True).start()
+    threading.Thread(target=app.sweep_personas, daemon=True).start()
     return httpd, app

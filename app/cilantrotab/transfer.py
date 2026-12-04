@@ -31,7 +31,7 @@ CAPTURE_EXTRA_ARGS: list[str] = []  # 测试台注入用（如 --no-sandbox）�
 _EXCLUDE_DIRS = {"Cache", "Code Cache", "GPUCache", "DawnCache",
                  "GrShaderCache", "ShaderCache", "BrowserMetrics"}
 _EXCLUDE_FILES = {"SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile"}
-_CONFIG_DROP = {"id", "proxy_port", "last_opened", "created_at", "cdp_port"}
+_CONFIG_DROP = {"id", "proxy_port", "last_opened", "created_at", "cdp_port", "persona"}
 
 
 class TransferError(RuntimeError):

@@ -91,14 +91,16 @@ function fmtSpeed(bps) {
 
 /* 自绘确认弹窗（与主界面同风格）：showConfirm({title, body, okText, cancelText}) -> Promise<boolean> */
 let _cfResolve = null;
-function showConfirm({ title, body, okText, cancelText, danger }) {
+function showConfirm({ title, body, okText, cancelText, danger, hideCancel }) {
   $("#cfTitle").textContent = title;
   $("#cfBody").textContent = body;
   const okBtn = $("#cfOk");
   okBtn.textContent = okText || t("ok");
   okBtn.classList.toggle("danger", !!danger);
   okBtn.classList.toggle("primary", !danger);
-  $("#cfCancel").textContent = cancelText || t("cancel");
+  const cfCancel = $("#cfCancel");
+  cfCancel.textContent = cancelText || t("cancel");
+  cfCancel.style.display = hideCancel ? "none" : "";
   $("#confirmModal").classList.remove("hidden");
   return new Promise((resolve) => { _cfResolve = resolve; });
 }
@@ -496,7 +498,11 @@ function renderTaps() {
           <div class="sub"><span class="dot ${e.running ? "on" : ""}"></span>${e.running ? t("runningDot") : ""}${fmtOpened(e.last_opened)} · ${esc(e.platform)}/${esc(e.language)}</div>
         </div>
       </div>
-      <span><button class="btn-start ${e.running ? "stop" : ""}" data-act="${e.running ? "stop" : "start"}" data-id="${e.id}">${WIN_ICON}${e.running ? t("stop") : t("start")}</button></span>
+      <span>${e.running
+        ? `<button class="btn-start stop" data-act="stop" data-id="${e.id}">${WIN_ICON}${t("stop")}</button>`
+        : e.persona_status === "checking"
+          ? `<button class="btn-start checking" disabled>${t(e.persona && e.persona.source === "legacy" ? "loadingEnv" : "creating")}</button>`
+          : `<button class="btn-start" data-act="start" data-id="${e.id}">${WIN_ICON}${t("start")}</button>`}</span>
       <span class="cell ${e.group ? "" : "plain"}">${e.group ? esc(e.group) : t("noGroup")}</span>
       <span class="cell pcell ${e.proxy_masked ? "" : "plain"}"><span class="pmask">${e.proxy_masked ? esc(e.proxy_masked) : t("noProxy")}</span>${exitChips(e) ? `<span class="pchips">${exitChips(e)}</span>` : ""}</span>
       <span>${tags}</span>
@@ -533,22 +539,51 @@ $("#checkAll").addEventListener("change", () => {
 
 $("#btnOpenSel").addEventListener("click", async () => {
   if (batchOpening) return;
-  const ids = taps.filter(e => selected.has(e.id) && !e.running).map(e => e.id);
-  if (!ids.length) { toast(t("openAllRunning")); return; }
+  const allSel = taps.filter(e => selected.has(e.id) && !e.running);
+  const ids = allSel.filter(e => e.persona_status !== "checking").map(e => e.id);
+  if (!ids.length) { toast(allSel.length ? t(allSel.some(e => e.persona && e.persona.source === "legacy") ? "loadingEnv" : "creating") : t("openAllRunning")); return; }
   batchOpening = true; updateOpenBtn();
   const btn = $("#btnOpenSel");
-  let done = 0, failed = 0;
+  /* 先逐个拨测：不通的汇总成一个弹框，用户选全部打开或只开正常的 */
+  const good = [], bad = [];
+  let pn = 0;
   for (const id of ids) {
+    pn++;
+    btn.textContent = t("probingN", { a: pn, b: ids.length });
+    let tap = null;
+    try { tap = await api(`/api/taps/${id}`); } catch (e) { /* 取不到详情按无代理处理 */ }
+    const link = tap ? (tap.proxy_link || "").trim() : "";
+    if (!link) { good.push(id); continue; }
+    let r;
+    try { r = await runProxyTest(link); }
+    catch (e) { r = { success: false, error: e.message }; }
+    if (r.success) good.push(id);
+    else bad.push({ id: id, name: tap.name || id, err: r.error || t("unknownErr") });
+  }
+  let toStart = good;
+  if (bad.length) {
+    const lines = bad.slice(0, 6).map(x => "「" + x.name + "」" + x.err).join("\n")
+      + (bad.length > 6 ? "\n…" : "");
+    const all = await showConfirm({
+      title: t("batchProbeTitle"),
+      body: t("batchProbeBody", { n: bad.length, lines: lines }),
+      okText: t("openAnywayAll"),
+      cancelText: good.length ? t("openGoodOnly") : t("cancel"),
+    });
+    toStart = all ? ids : good;
+  }
+  let done = 0, failed = 0;
+  for (const id of toStart) {
     done++;
-    btn.textContent = t("openingN", { a: done, b: ids.length });
+    btn.textContent = t("openingN", { a: done, b: toStart.length });
     try { await api(`/api/taps/${id}/start`, { method: "POST", body: "{}" }); }
     catch { failed++; }
-    if (done < ids.length) await new Promise(r => setTimeout(r, 600));
+    if (done < toStart.length) await new Promise(r => setTimeout(r, 600));
   }
   batchOpening = false;
   selected.clear();
   await refreshTaps();
-  const parts = [t("openDone", { n: ids.length - failed })];
+  const parts = [t("openDone", { n: toStart.length - failed })];
   if (failed) parts.push(t("openFailed", { n: failed }));
   toast(parts.join(getLang() === "zh" ? "，" : ", "));
 });
@@ -642,9 +677,17 @@ $("#tapList").addEventListener("click", async (ev) => {
   if (!el) return;
   const id = el.dataset.id, act = el.dataset.act;
   try {
-    if (act === "start" || act === "stop") {
+    if (act === "stop") {
       el.disabled = true;
-      await api(`/api/taps/${id}/${act}`, { method: "POST", body: "{}" });
+      await api(`/api/taps/${id}/stop`, { method: "POST", body: "{}" });
+      await refreshTaps();
+    } else if (act === "start") {
+      el.disabled = true;
+      el.innerHTML = t("probing");
+      const tap = await api(`/api/taps/${id}`);
+      if (await probeGate(tap)) {
+        await api(`/api/taps/${id}/start`, { method: "POST", body: "{}" });
+      }
       await refreshTaps();
     } else if (act === "cdp") {
       const e = taps.find(x => x.id === id);
@@ -763,6 +806,7 @@ const _editorCard = $("#tapForm") ? $("#tapForm").closest(".modal-card") : null;
 if (_editorCard) _editorCard.addEventListener("scroll", () => { if (_dd.input) _ddClose(true); });
 
 /* ---------------- 编辑器 ---------------- */
+let _editSnapshot = null;   // 编辑模式打开时的字段快照（JSON 串），保存时比对有没有改动
 function openEditor(tap) {
   $("#modalTitle").textContent = tap ? t("modalEdit", { id: tap.id }) : t("modalCreate");
   $("#f_id").value = tap ? tap.id : "";
@@ -812,6 +856,7 @@ function openEditor(tap) {
       ? t("exitLine", { proto: (x.protocol || "").toUpperCase(), enc: x.encrypted ? t("encTag") : t("plainTag"), ip: x.ip || "", country: x.country || "", tz: x.timezone || "" })
       : t("exitFailLine", { e: x.error || "" });
   } else xi.textContent = "";
+  _editSnapshot = tap ? JSON.stringify(collectPayload()) : null;
   $("#modal").classList.remove("hidden");
 }
 
@@ -865,6 +910,27 @@ $("#advToggle").addEventListener("click", () => {
 });
 
 /* ---------------- 代理真实拨测 ---------------- */
+/* 打开前拨测门：无代理直接放行；拨测通过放行；不通弹框问用户，
+   确定才打开。返回 true = 打开，false = 放弃。 */
+async function probeGate(tap) {
+  const link = (tap.proxy_link || "").trim();
+  if (!link) return true;
+  let r;
+  try { r = await runProxyTest(link); }
+  catch (e) { r = { success: false, error: e.message }; }
+  if (r.success) return true;
+  return showConfirm({
+    title: t("probeTitle"),
+    body: t("probeBody", {
+      name: tap.name || tap.id,
+      proto: (r.type || "").toUpperCase(),
+      server: r.server ? (r.server + (r.server_port ? ":" + r.server_port : "")) : "",
+      err: r.error || t("unknownErr"),
+    }),
+    okText: t("ok"),
+  });
+}
+
 async function runProxyTest(link) {
   return api("/api/proxy/test", { method: "POST", body: JSON.stringify({ link }) });
 }
@@ -893,10 +959,8 @@ $("#btnCheckProxy").addEventListener("click", async () => {
   }
 });
 
-$("#tapForm").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const id = $("#f_id").value;
-  const payload = {
+function collectPayload() {
+  return {
     name: $("#f_name").value.trim(),
     group: $("#f_group").value.trim(),
     tags: $("#f_tags").value,
@@ -925,7 +989,25 @@ $("#tapForm").addEventListener("submit", async (ev) => {
     lang_follow: followOn("lang"),
     tz_follow: followOn("tz"),
   };
-  // 填了代理：保存前先真拨测一次，按结果弹窗确认（失败也允许保存）
+}
+
+$("#tapForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const id = $("#f_id").value;
+  const payload = collectPayload();
+  // 名称必填：新建、编辑都拦，单按钮提示后定位到名称框
+  if (!payload.name) {
+    await showConfirm({ title: t("nameReqTitle"), body: t("nameReqBody"), okText: t("ok"), hideCancel: true });
+    $("#f_name").focus();
+    return;
+  }
+  const isEdit = !!id;
+  // 编辑但一个字段都没改：不弹框、不发请求，直接关窗
+  if (isEdit && JSON.stringify(payload) === _editSnapshot) {
+    $("#modal").classList.add("hidden");
+    return;
+  }
+  // 填了代理：保存前先真拨测一次
   if (payload.proxy_link) {
     const msg = $("#proxyCheckMsg");
     const submitBtn = $("#tapForm button[type=submit]");
@@ -941,11 +1023,29 @@ $("#tapForm").addEventListener("submit", async (ev) => {
     submitBtn.disabled = false;
     msg.textContent = testLine(r);
     msg.style.color = r.success ? "#35c374" : "#ff9d97";
+    if (isEdit) {
+      // 编辑：与「有更改」确认合并成一个弹框，附带检测结果一行
+      const go = await showConfirm({
+        title: t("saveTapTitle"),
+        body: t("saveChangedBody") + "\n" + (r.success
+          ? t("probeLineOk", { line: testLine(r) })
+          : t("probeLineFail", { e: r.error || t("unknownErr") })),
+        okText: t("save"),
+      });
+      if (!go) return;
+    } else if (!r.success) {
+      // 新建：测通不打扰；不通属于错误情况，弹框确认是否仍然保存
+      const go = await showConfirm({
+        title: t("saveTapTitle"),
+        body: t("saveTapFailBody", { e: r.error || t("unknownErr") }),
+        okText: t("save"),
+      });
+      if (!go) return;
+    }
+  } else if (isEdit) {
     const go = await showConfirm({
       title: t("saveTapTitle"),
-      body: r.success
-        ? t("saveTapOkBody", { line: testLine(r) })
-        : t("saveTapFailBody", { e: r.error || t("unknownErr") }),
+      body: t("saveChangedBody"),
       okText: t("save"),
     });
     if (!go) return;

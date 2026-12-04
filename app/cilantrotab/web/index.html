@@ -112,10 +112,10 @@
 <div id="modal" class="modal hidden">
   <div class="modal-card">
     <h2 id="modalTitle" data-i18n="modalNew"></h2>
-    <form id="tapForm">
+    <form id="tapForm" novalidate>
       <input type="hidden" id="f_id">
       <div class="grid">
-        <div class="fld"><span data-i18n="fName"></span><input id="f_name" required data-i18n-ph="phName"></div>
+        <div class="fld"><span data-i18n="fName"></span><input id="f_name" data-i18n-ph="phName"></div>
         <div class="fld"><span data-i18n="fGroup"></span><input id="f_group" list="groupOptions" data-i18n-ph="phGroup">
           <datalist id="groupOptions"></datalist>
         </div>

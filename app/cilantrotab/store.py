@@ -10,7 +10,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from . import paths
+from . import paths, persona
 
 _LOCK = threading.RLock()
 PORT_BASE = 18081
@@ -65,6 +65,7 @@ DEFAULTS = {
     "tz_follow": False,
     "cdp_enabled": False,  # 启动时开放 CDP 调试端口（供自动化框架/Agent 接入）
     "cdp_port": 0,  # 该环境的固定 CDP 端口：首次开启 CDP 启动时分配并记住，之后复用；0 = 未分配
+    "persona": None,  # 指纹信号记录（persona.py）：{gpu, mem, audio, cores, source, status, since}；None = 未记录（老环境）
 }
 
 
@@ -253,6 +254,24 @@ def validate_tap(data: dict) -> dict:
         if tap.get("webrtc_policy") in ("default", "public", "noudp") else "default"
     for k in ("lang_follow", "tz_follow", "cdp_enabled"):
         tap[k] = bool(tap.get(k, DEFAULTS[k]))
+    p = tap.get("persona")
+    if isinstance(p, dict):
+        def _pint(v):
+            try:
+                return int(v or 0)
+            except (TypeError, ValueError):
+                return 0
+        tap["persona"] = {
+            "gpu": str(p.get("gpu") or "")[:200],
+            "mem": _pint(p.get("mem")),
+            "audio": str(p.get("audio") or "")[:64],
+            "cores": _pint(p.get("cores")),
+            "source": str(p.get("source") or "")[:24],
+            "status": "checking" if p.get("status") == "checking" else "ready",
+            "since": _pint(p.get("since")),
+        }
+    else:
+        tap["persona"] = None
     return tap
 
 
@@ -276,7 +295,25 @@ def create_tap(data: dict) -> dict:
     with _LOCK:
         taps = _load_raw()
         _ensure_nums(taps)
+        auto_seed = not data.get("seed")
         tap = validate_tap(data)
+        # 指纹信号分配：自动种子且目录覆盖（windows + 系统版本留空）时从出厂
+        # 目录发一个没人占的组合，创建即定案；其余（手填种子、导入、
+        # 非目录平台、库存耗尽）标 checking，服务层量一次并记录。
+        if auto_seed and persona.catalog_supported(tap):
+            alloc = persona.allocate(taps, pinned_cores=int(tap.get("cpu_cores") or 0))
+            if alloc is not None:
+                tap["seed"] = alloc["seed"]
+                if not tap.get("cpu_cores"):
+                    tap["cpu_cores"] = int(alloc.get("cores_override") or 0)
+                tap["persona"] = alloc["persona"]
+            else:
+                tap["persona"] = {"status": "checking", "source": "auto",
+                                  "since": int(time.time())}
+        else:
+            tap["persona"] = {"status": "checking",
+                              "source": "auto" if auto_seed else "manual",
+                              "since": int(time.time())}
         seq = _read_seq() + 1
         _write_seq(seq)
         tap["num"] = seq
@@ -308,10 +345,29 @@ def update_tap(tap_id: str, data: dict) -> dict:
                 merged["proxy_port"] = e.get("proxy_port")
                 merged["created_at"] = e.get("created_at")
                 merged["num"] = e.get("num")
-                taps[i] = validate_tap(merged)
+                new_tap = validate_tap(merged)
+                # 影响指纹信号映射的字段一改，旧记录作废：重新量一次
+                for f in ("seed", "platform", "platform_version", "cpu_cores"):
+                    if new_tap.get(f) != e.get(f):
+                        new_tap["persona"] = {"status": "checking",
+                                              "source": "edited",
+                                              "since": int(time.time())}
+                        break
+                taps[i] = new_tap
                 _save_raw(taps)
                 return taps[i]
     raise KeyError(tap_id)
+
+
+def set_persona(tap_id: str, rec: dict | None) -> None:
+    """量测线程专用：直接写指纹信号记录，不走 validate/变更检测（避免自触发）。"""
+    with _LOCK:
+        taps = _load_raw()
+        for e in taps:
+            if e.get("id") == tap_id:
+                e["persona"] = rec
+                _save_raw(taps)
+                return
 
 
 def delete_tap(tap_id: str) -> None:
