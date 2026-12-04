@@ -32,7 +32,7 @@ never change, and are never reused after deletion, so addressing by number can n
 | **PUT** /api/taps/\<id\> | Update a profile |
 | **DELETE** /api/taps/\<id\> | Delete a profile (stopped first) |
 | **POST** /api/taps/delete | Batch delete: `{ids: [...]}` (ids or numbers) |
-| **POST** /api/taps/\<id\>/start | Start a profile; returns runtime state (includes the cdp address when CDP is on) |
+| **POST** /api/taps/\<id\>/start | Start a profile; returns runtime state (includes the cdp address when CDP is on). While `persona_status` in the profile detail is `checking`, start returns 409 (the fingerprint signal set is not final yet — retry shortly); external calls also get a `probe` field (the pre-start proxy test result) |
 | **POST** /api/taps/\<id\>/stop | Stop a profile |
 | **POST** /api/taps/export | Export a .cttap package: `{ids: [...], mode: "config" \| "full"}`, then download via GET /api/exports/\<filename\> |
 | **POST** /api/taps/import | Multipart upload of a .cttap file to import |
