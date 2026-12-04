@@ -29,7 +29,18 @@ All responses are JSON: `{"ok": true, "data": ...}` or
    used below, the number works too (`/api/taps/3/start`); numbers are
    never reused after deletion, so they are safe to address by — prefer
    them when a human refers to an environment by number.
-2. **Start one**: `POST /api/taps/<id>/start`. To operate pages, the
+2. **Start one**: `POST /api/taps/<id>/start`. The server tests the
+   profile's proxy before starting and returns the outcome in the
+   response's `probe` field (`ok`, `ip`, `protocol`, `error`, ...);
+   a failed probe never blocks the start - check `probe.ok` and
+   decide yourself. Exception: a profile whose fingerprint signals are not
+   finalized yet (`persona_status: "checking"`; persona = the seed-derived
+   fingerprint signal set: GPU, device memory, audio, CPU cores - typical
+   right after an import or when a seed was entered manually) cannot start
+   yet - the call returns 409; wait a few seconds until `persona_status`
+   becomes `ready`, then retry.
+   decide yourself whether to continue or stop the profile.
+   To operate pages, the
    environment must have been created/edited with `cdp_enabled: true`;
    the start response (and `GET /api/taps/<id>` while running) then
    contains `cdp: {port, http, ws}`. The port is fixed per profile
