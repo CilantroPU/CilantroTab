@@ -413,6 +413,73 @@ def test_v112_api_settings():
     assert s4["api_enabled"] is False and s4["token"] and s4["internal"] and s4["token"] != s4["internal"]
 
 
+def test_v113_persona_allocation():
+    # 指纹信号分配：目录内自动分配不重叠、手填种子走 checking、改种子重新 checking
+    import time as _time
+    from cilantrotab import persona as _persona
+    fake = {
+        "kernel": "test", "platform": "windows", "cores_pool": [8, 16, 24],
+        "buckets": [
+            {"gpu": "GPU-ONE", "mem": 8, "audio": "aud-a",
+             "seeds": [{"seed": 11111111, "cores": 8},
+                       {"seed": 22222222, "cores": 8},
+                       {"seed": 33333333, "cores": 16}]},
+            {"gpu": "GPU-TWO", "mem": 16, "audio": "aud-b",
+             "seeds": [{"seed": 44444444, "cores": 8}]},
+        ],
+    }
+    _persona._catalog_cache = fake
+    try:
+        keys = set()
+        for i in range(3):
+            tap = store.create_tap({"name": f"persona-{i}", "platform": "windows"})
+            p = tap["persona"]
+            assert p["status"] == "ready" and p["source"] == "catalog", p
+            k = _persona.key_of(p)
+            assert k and k not in keys, k
+            keys.add(k)
+        # 手动指定核数：键以指定核数为准，仍不许撞
+        tap = store.create_tap({"name": "persona-pin", "platform": "windows",
+                                "cpu_cores": 24})
+        assert tap["persona"]["cores"] == 24
+        assert _persona.key_of(tap["persona"]) not in keys
+        keys.add(_persona.key_of(tap["persona"]))
+        # 已发出的种子绝不复发
+        used_seeds = {t.get("seed") for t in store.list_taps()}
+        alloc = _persona.allocate(store.list_taps())
+        assert alloc is None or alloc["seed"] not in used_seeds
+        # 手填种子：checking 待量测，来源 manual
+        tap = store.create_tap({"name": "persona-manual", "platform": "windows",
+                                "seed": 55555555})
+        assert tap["persona"]["status"] == "checking"
+        assert tap["persona"]["source"] == "manual"
+        # 只改备注不触发重新量测；改种子触发
+        tap2 = store.update_tap(tap["id"], {"note": "x"})
+        assert tap2["persona"]["status"] == "checking"
+        store.set_persona(tap["id"], {"gpu": "G", "mem": 8, "audio": "a",
+                                       "cores": 8, "source": "measured",
+                                       "status": "ready", "since": int(_time.time())})
+        tap3 = store.update_tap(tap["id"], {"note": "y"})
+        assert tap3["persona"]["status"] == "ready"
+        tap4 = store.update_tap(tap["id"], {"seed": 66666666})
+        assert tap4["persona"]["status"] == "checking"
+        # 硬上限：checking 超过 10 秒视为放行
+        old = {"persona": {"status": "checking", "since": int(_time.time()) - 20}}
+        assert _persona.effective_status(old) == "ready"
+        now = {"persona": {"status": "checking", "since": int(_time.time())}}
+        assert _persona.effective_status(now) == "checking"
+        # 库存耗尽：allocate 返回 None
+        tiny = {"cores_pool": [8], "buckets": [
+            {"gpu": "ONLY", "mem": 8, "audio": "a",
+             "seeds": [{"seed": 99999999, "cores": 8}]}]}
+        _persona._catalog_cache = tiny
+        used = [{"seed": 99999999, "persona": {"gpu": "ONLY", "mem": 8,
+                  "audio": "a", "cores": 8, "status": "ready"}}]
+        assert _persona.allocate(used) is None
+    finally:
+        _persona._catalog_cache = {}  # 关掉目录，别影响后面的用例
+
+
 if __name__ == "__main__":
     test_webrtc_and_follow_fields()
     for name, fn in sorted({k: v for k, v in globals().items() if k.startswith("test_")}.items()):
