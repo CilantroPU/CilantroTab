@@ -258,6 +258,29 @@ def test_updates_gating():
     assert view["installed"] is False and view["available"] is False, view
     assert view["known_bad"] is True, view
 
+def test_labels():
+    import os
+    import tempfile
+    os.environ["CILANTROTAB_HOME"] = tempfile.mkdtemp(prefix="cilantrotab-labels-")
+    from cilantrotab import server as server_mod
+    assert server_mod.load_labels() == {"groups": [], "tags": []}
+    d = server_mod.add_label_group("店铺")
+    assert d["groups"] == ["店铺"]
+    d = server_mod.add_label_group("店铺")  # 重复添加不重复存
+    assert d["groups"] == ["店铺"]
+    d = server_mod.add_label_group("  ")
+    assert d["groups"] == ["店铺"]
+    d = server_mod.add_label_tag("muse", "purple")
+    assert d["tags"] == [{"name": "muse", "color": "purple"}]
+    d = server_mod.add_label_tag("muse", "red")  # 同名改色
+    assert d["tags"] == [{"name": "muse", "color": "red"}]
+    d = server_mod.add_label_tag("vip", "bogus")  # 非法颜色回紫
+    assert d["tags"][1] == {"name": "vip", "color": "purple"}
+    # 重新读盘一致
+    d2 = server_mod.load_labels()
+    assert d2["groups"] == ["店铺"] and len(d2["tags"]) == 2
+
+
 def test_webrtc_and_follow_fields():
     from cilantrotab import launcher, store
     base = {"id": "tap-w", "name": "w", "seed": 42, "proxy_link": ""}
@@ -478,6 +501,115 @@ def test_v113_persona_allocation():
         assert _persona.allocate(used) is None
     finally:
         _persona._catalog_cache = {}  # 关掉目录，别影响后面的用例
+
+
+def test_health():
+    from cilantrotab import health as H
+
+    now = 1_700_000_000
+    # 记录形状收敛：坏数据回落空记录，好数据保留
+    assert H.normalize_record(None)["checked_at"] == 0
+    assert H.normalize_record({"items": {"exit": {"status": "nope"}}})["items"]["exit"]["status"] == "unknown"
+    rec = H.empty_record()
+    # 首次拨测成功：出口 ok，快照落盘
+    H.apply_probe(rec, {"ok": True, "ip": "1.2.3.4", "country": "US",
+                        "region": "CA", "timezone": "America/Los_Angeles"}, now)
+    assert rec["items"]["exit"]["status"] == "ok" and rec["exit"]["ip"] == "1.2.3.4"
+    # 仅 IP 变化（同国家）：仍 ok，快照更新
+    H.apply_probe(rec, {"ok": True, "ip": "1.2.3.9", "country": "US",
+                        "region": "CA", "timezone": "America/Los_Angeles"}, now + 10)
+    assert rec["items"]["exit"]["status"] == "ok" and rec["exit"]["ip"] == "1.2.3.9"
+    # 国家变化：warn
+    H.apply_probe(rec, {"ok": True, "ip": "5.6.7.8", "country": "JP",
+                        "region": "", "timezone": "Asia/Tokyo"}, now + 20)
+    assert rec["items"]["exit"]["status"] == "warn" and rec["exit"]["country"] == "JP"
+    # 拨测失败：bad，且不覆盖上次已知出口
+    H.apply_probe(rec, {"ok": False, "error": "连接超时"}, now + 30)
+    assert rec["items"]["exit"]["status"] == "bad" and rec["exit"]["ip"] == "5.6.7.8"
+    # 本地组件问题：unknown
+    H.apply_probe(rec, None, now + 40)
+    assert rec["items"]["exit"]["status"] == "unknown"
+
+    # 对齐：无快照 unknown；时区不符 warn；语言不符 warn；全对齐 ok
+    tap = {"timezone": "Asia/Tokyo", "language": "ja-JP"}
+    snap = {"ip": "5.6.7.8", "country": "JP", "region": "", "timezone": "Asia/Tokyo", "at": now}
+    assert H.compute_align(tap, None, now)["status"] == "unknown"
+    assert H.compute_align(tap, snap, now)["status"] == "ok"
+    assert H.compute_align({**tap, "timezone": "UTC"}, snap, now)["status"] == "warn"
+    assert H.compute_align({**tap, "language": "en-US"}, snap, now)["status"] == "warn"
+    # 国家不在语言表里：只查时区，不误报
+    snap2 = {**snap, "country": "IS", "timezone": "Atlantic/Reykjavik"}
+    assert H.compute_align({**tap, "timezone": "Atlantic/Reykjavik"}, snap2, now)["status"] == "ok"
+
+    # 撞车：同信号组合键的两环境互撞，未定案的不算
+    p = {"gpu": "G", "mem": 8, "audio": "a", "cores": 8, "status": "ready"}
+    taps = [{"id": "a", "name": "甲", "num": 1, "persona": dict(p)},
+            {"id": "b", "name": "乙", "num": 2, "persona": dict(p)},
+            {"id": "c", "name": "丙", "num": 3, "persona": {**p, "gpu": "H"}},
+            {"id": "d", "name": "丁", "num": 4, "persona": {**p, "status": "checking"}}]
+    cmap = H.collision_map(taps)
+    assert set(cmap) == {"a", "b"} and "#2 乙" in cmap["a"][0]
+    # 视图汇总：撞车让 summary 变 warn
+    v = H.view({"id": "a", "persona": dict(p), "health": None}, cmap=cmap)
+    assert v["summary"] == "warn" and v["items"]["collision"]["status"] == "warn"
+    v2 = H.view({"id": "c", "persona": {**p, "gpu": "H"}, "health": None}, cmap=cmap)
+    assert v2["items"]["collision"]["status"] == "ok"
+
+    # WebRTC 候选解析与判定
+    cands = ["candidate:1 1 udp 100 192.168.1.5 5000 typ host",
+             "candidate:2 1 udp 100 9.9.9.9 6000 typ srflx raddr 192.168.1.5 rport 5000",
+             "candidate:3 1 udp 100 abc123.local 7000 typ host"]
+    parsed = H.parse_candidates(cands)
+    assert parsed["srflx"] == ["9.9.9.9"] and parsed["host_ip"] == ["192.168.1.5"]
+    # srflx 与出口一致 ok；不一致 bad（泄漏）；无 srflx 有裸局域网 warn；全无 unknown
+    assert H.judge_webrtc(parsed, "9.9.9.9", True)[0] == "ok"
+    assert H.judge_webrtc(parsed, "1.1.1.1", True)[0] == "bad"
+    assert H.judge_webrtc({"srflx": [], "host_ip": ["10.0.0.2"]}, "", True)[0] == "warn"
+    assert H.judge_webrtc({"srflx": [], "host_ip": []}, "", True)[0] == "unknown"
+    # 有代理但无出口记录可比对：unknown，不误判
+    assert H.judge_webrtc(parsed, "", True)[0] == "unknown"
+
+    # 结构化文案 code/args：双语拼装靠它，detail 中文整句保留
+    st, dt, code, args = H.judge_webrtc(parsed, "1.1.1.1", True)
+    assert code == "webrtc_leak" and args["ips"] == ["9.9.9.9"] and args["exit"] == "1.1.1.1"
+    assert H.judge_webrtc(parsed, "9.9.9.9", True)[2] == "webrtc_ok_exit"
+    assert H.judge_webrtc(parsed, "", False)[2] == "webrtc_ok_direct"
+    rec2 = H.empty_record()
+    H.apply_probe(rec2, {"ok": True, "ip": "5.6.7.8", "country": "JP",
+                         "region": "", "timezone": "Asia/Tokyo"}, now)
+    assert rec2["items"]["exit"]["code"] == "exit_ok"
+    H.apply_probe(rec2, {"ok": True, "ip": "5.6.7.9", "country": "KR",
+                         "region": "", "timezone": "Asia/Seoul"}, now)
+    assert rec2["items"]["exit"]["code"] == "exit_country_changed"
+    assert rec2["items"]["exit"]["args"]["old"] == "JP"
+    al = H.compute_align({"timezone": "UTC", "language": "en-US"},
+                         rec2["exit"], now)
+    assert al["code"] == "align_mismatch"
+    assert {p["code"] for p in al["args"]["problems"]} == {"tz_mismatch", "lang_mismatch"}
+    # 视图 top：warn/bad 时给出代表项（优先级 webrtc > exit > align > collision）
+    vt = H.view({"id": "a", "persona": dict(p), "health": rec2}, cmap=cmap)
+    assert vt["top"] and vt["top"]["key"] == "exit" and vt["top"]["status"] == "warn"
+    vok = H.view({"id": "c", "persona": {**p, "gpu": "H"}, "health": None}, cmap=cmap)
+    assert vok["top"] is None
+    # normalize 保留 code/args，坏 args 回落空 dict
+    nr = H.normalize_record({"items": {"exit": {"status": "ok", "detail": "x",
+                                                 "code": "exit_ok", "args": {"ip": "1.1.1.1"}}}})
+    assert nr["items"]["exit"]["code"] == "exit_ok" and nr["items"]["exit"]["args"]["ip"] == "1.1.1.1"
+    nr2 = H.normalize_record({"items": {"exit": {"status": "ok", "args": "bad"}}})
+    assert nr2["items"]["exit"]["args"] == {}
+
+    # 汇总优先级
+    assert H.summarize(["ok", "warn", "bad"]) == "bad"
+    assert H.summarize(["ok", "warn"]) == "warn"
+    assert H.summarize(["unknown", "ok"]) == "ok"
+    assert H.summarize(["unknown"]) == "unknown"
+
+    # store 归一化：health 坏值丢弃，好值保留标准形状
+    t1 = store.create_tap({"name": "体检甲"})
+    assert t1["health"] is None
+    upd = store.update_tap(t1["id"], {"health": rec})
+    assert upd["health"]["exit"]["country"] == "JP"
+    store.delete_tap(t1["id"])
 
 
 if __name__ == "__main__":
