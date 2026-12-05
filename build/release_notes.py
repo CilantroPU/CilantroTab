@@ -24,8 +24,8 @@ def top_section(path):
 zh = top_section(HERE / "CHANGELOG.zh.txt")
 en = top_section(HERE / "README.txt")
 text = (
-    "<details>\n<summary><h2>简体中文</h2></summary>\n\n" + zh + "\n\n</details>\n\n"
-    "<details>\n<summary><h2>English</h2></summary>\n\n" + en + "\n\n</details>\n"
+    "<details>\n<summary><h2>English</h2></summary>\n\n" + en + "\n\n</details>\n\n"
+    "<details>\n<summary><h2>简体中文</h2></summary>\n\n" + zh + "\n\n</details>\n"
 )
 Path("release-notes.md").write_text(text, encoding="utf-8")
 print("release-notes.md:", len(text), "chars")
