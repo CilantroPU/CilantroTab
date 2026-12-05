@@ -1,169 +1,33 @@
 v1.1.1
-- Profile health check (side channel: never blocks a start, no
-  dialogs): each profile keeps a health record with four items -
-  exit (probe result stored as the last known exit; only a country
-  change raises a warning, an IP change alone is normal), align
-  (timezone/language compared against the exit), webrtc (measured
-  leak check: a throwaway profile with the same proxy and WebRTC
-  policy collects ICE candidates; a public IP other than the exit
-  is a leak), collision (profiles whose fingerprint signal set is
-  identical are flagged on both sides, manual/imported profiles
-  included).
-- The profile list shows a health dot (green/amber/red) and the
-  editor gains a health panel with per-item results, the last
-  known exit and a re-check button; a WebRTC leak offers a
-  one-click fix (switch the policy to disable non-proxied UDP).
-- Starts refresh the exit/alignment items in the background and
-  re-measure WebRTC when the last measurement is over 24h old.
-- API: GET /api/taps/<id>/health and POST
-  /api/taps/<id>/health/check; the health record is local runtime
-  state and is not part of .cttap exports.
-- The profile card shows the health verdict directly: when a check
-  raises a warning or a problem, the card gains a one-line summary
-  (the most severe item, colour-coded, truncated with the full text
-  on hover); clicking it opens the health panel.
-- Health details are localized end to end: the backend returns a
-  structured code + arguments per item and the UI composes the text
-  in the current language (the API keeps a Chinese detail string).
-- The bottom-right corner shows the current version ("Version:
-  vX.Y.Z"); when an update is available an "Update available" link
-  appears next to it and opens the GitHub release page (this
-  replaces the sidebar app-update box; kernel and sing-box update
-  notices are unchanged). The theme/language buttons move up to
-  make room.
-- The follow-proxy controls for language and timezone are now
-  sliding switches (on by default for new profiles), and the
-  language/timezone dropdowns open by clicking the input itself -
-  the separate arrow buttons are gone.
-- Editor layout: language and timezone now sit side by side
-  directly above the proxy link field (they derive from it).
-  Language, timezone and the proxy link are grouped in a plain
-  bordered box (same style as the hardware-noise box, no title).
-- Sidebar text is larger: main navigation entries are 16.5px
-  semibold, the groups heading 15px bold; group names under it
-  stay regular weight at 15.5px.
-- Editor field order: name / tags / group on the first row, the
-  note as a tall full-width box (two rows high), then seed /
-  platform / platform version, then brand / window / DPR - all
-  three-across rows share one column template so the boxes line
-  up. The seed's random button is gone (an empty seed still
-  auto-generates). Group is a single-pick dropdown with
-  search and a clear button; tags are a multi-pick dropdown with
-  coloured chips. Both dropdowns end with a create button: new
-  groups and tags are stored in a small registry (labels.json in
-  the app home, also exposed at GET/POST /api/labels), and tags
-  carry one of six colours that is also used for the chips in the
-  profile list.
+Profile health check
+
+New health panel in the editor
+
+Health details fully localized
+
+Editor layout reworked
 
 v1.1.0
-- Fingerprint signal allocation: a profile created with an automatic
-  seed now receives a seed from a factory-measured catalog (1,439
-  seeds measured on the pinned 148 kernel: GPU model, device
-  memory, audio, CPU cores), so no two auto-created profiles share
-  the same fingerprint signal set. Assignment is a table lookup -
-  creation stays instant and the profile is final the moment it
-  is created (no check to wait for).
-- Profiles outside the catalog (manual seed, imported profiles,
-  non-Windows platforms, or after editing seed/platform fields)
-  are measured once in the background with a throwaway profile
-  and recorded. While measuring, the Start button is disabled:
-  "Creating..." for new profiles, "Loading..." for existing
-  profiles being registered after the upgrade. Starts are refused
-  (HTTP 409) during the check, and a hard 10-second cap releases
-  the profile anyway - it can never stay locked.
-- Existing profiles are never modified by the upgrade: only a
-  fingerprint-signal record is added; seeds, settings and browser
-  data stay untouched.
-- Pre-open proxy check (console): starting a profile now tests its
-  saved proxy first. Reachable = opens as before; unreachable = a
-  dialog shows the protocol, server and the concrete failure and
-  asks whether to open anyway (an open profile has no network).
-  Batch open tests each selected profile and summarizes all
-  failures in a single dialog ("Open all anyway" / "Open only the
-  working ones"). Direct (no-proxy) profiles are never tested.
-- Agent/API starts are never blocked: for external (token) callers
-  the server tests the proxy before starting and returns the
-  result in the start response's "probe" field; the caller decides.
-- Save flow rework:
-  * Editing without changing anything: Save just closes the
-    editor - no dialog, no request.
-  * Editing with changes: one confirmation ("You have made
-    changes to this profile. Save them?"); when a proxy is set,
-    the pre-save connection test still runs and its one-line
-    result is appended to the same dialog.
-  * Creating: no confirmation. A failed proxy test still asks
-    (that counts as an error); a missing profile name blocks the
-    save with a notice and focuses the name field (also when an
-    edit clears the name).
-- /api/proxy/test responses now include server and server_port.
-- API docs and the agent skill document the persona_status field
-  and the 409 behaviour.
+Fingerprint signal allocation: profiles with an automatic seed now receive a seed from the factory-measured catalog
+
+Profiles outside the catalog (manual seed, imported profiles, non-Windows platforms, or edited seed/platform fields) are measured once in the background with a throwaway profile and recorded.
+
+Save flow reworked
+
+The /api/proxy/test response now includes server and server_port.
+
+API docs and the Agent skill doc now cover the persona_status field and 409 behavior.
 
 v1.0.4
-- AI agent access, end to end:
-  * The local API is now behind a real master switch (sidebar
-    "Local API (Agent access)", off by default). Off = external
-    calls are rejected (403 with guidance); on = every call must
-    carry the API token (401 with guidance otherwise). The
-    console itself uses a separate internal credential and is
-    unaffected; the full token can only be revealed to the
-    console (copy button).
-  * API documentation ships in Chinese and English, inside the
-    client (apidocs) and in the repo (docs/API.md, API.en.md);
-    an agent SKILL.md is included for agent skill directories.
-  * CDP: each profile can opt in to a CDP debug port (localhost
-    only). The port is fixed per profile - assigned on the first
-    CDP-enabled start and reused afterwards (replaced and
-    remembered if taken); the ws path still changes per start.
-    The address is visible in the UI: a CDP:<port> chip in the
-    list (click to copy the ws address), a live line in the
-    editor, and a CDP row on the profile self-check card.
-- Profile numbers: every profile gets a permanent number (#N)
-  at creation - never reused after deletion - shown in the list,
-  matched exactly by search (type 3 or #3), listed in the quit
-  dialog, and accepted everywhere the API takes an <id>.
-- Proxy protocol & exit check: saving or starting a profile
-  probes its proxy once per proxy (protocol type, encrypted or
-  plaintext, exit IP/region/timezone) and caches the record;
-  plaintext proxies (HTTP / bare SOCKS) get a yellow tag. Exit
-  records are reused by follow-proxy and travel inside .cttap
-  exports. Profiles sharing one proxy link, the same measured
-  exit IP, or no proxy at all get a shared-exit warning (list
-  and API warnings field; advisory only, never blocking).
-  Existing libraries get a one-time background backfill.
-- Editor & settings polish:
-  * "Advanced settings" renamed to "More settings" and relaid
-    out: labels above full-width segmented bars; pure on/off
-    items (Disable WebGPU - moved out of the noise group - Do
-    Not Track, CDP debug) are sliding switches in one row; the
-    noise group's five items spread evenly over the box height.
-  * Language/timezone pickers are now custom dropdowns that
-    follow the app theme (no more white panel in dark mode),
-    open with the full list, filter as you type, and still
-    accept free-typed custom values.
-  * Editor card widened (760px) with shrinkable columns, and
-    clicking a field's label area no longer activates the
-    control below it.
-  * Segmented controls: the selected segment is now a solid
-    bright green, clearly visible in both themes.
-- Window & startup:
-  * Maximize now fits the monitor's work area instead of
-    covering the Windows taskbar.
-  * Startup splash text is now "loading resources".
-  * Quitting always asks first: with profiles running, the
-    dialog lists them by number and name; with none running it
-    asks "Are you sure you want to quit?".
-  * No more leftover CilantroTab.exe after quit: the main
-    process reaps the frame-layer child on exit, and the frame
-    layer also exits on its own once its parent is gone.
-- Sidebar: widened to 284px so the English API buttons fit on
-  one row; the watermark now sits right above the API block's
-  divider line (and hides while an update card is shown).
-- Fixed: the API status line not switching language with the
-  rest of the UI.
-- Release assets are now named with version and platform
-  tags, e.g. CilantroTab-v1.0.4-windows-amd64-portable.zip
-  and CilantroTab-v1.0.4-linux-amd64.tar.gz.
+AI Agent access, reworked: the local API is now a true master switch (sidebar "Local API (Agent access)", off by default). Off = external calls are all rejected (403 with an explanation); on = every call must carry the API token (otherwise 401 with an explanation). The console itself uses separate internal credentials and is unaffected; the full token can only be viewed in the console (copy button).
+
+Ships with an Agent SKILL.md - drop it into the skills directory.
+
+CDP: each profile can opt into a CDP debug port (localhost only). The port is fixed per profile - assigned on the first start with CDP enabled
+
+Profile numbers: every profile gets a permanent number (#N) when created
+
+Proxy protocol and exit probing: on save or start, the proxy is probed once (protocol type, encrypted/plain, exit IP/region/timezone) and the result is cached
 
 v1.0.3
 - Language and timezone fields now carry full lists: 115 locales
