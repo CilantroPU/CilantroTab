@@ -1,3 +1,60 @@
+v1.1.1
+- Profile health check (side channel: never blocks a start, no
+  dialogs): each profile keeps a health record with four items -
+  exit (probe result stored as the last known exit; only a country
+  change raises a warning, an IP change alone is normal), align
+  (timezone/language compared against the exit), webrtc (measured
+  leak check: a throwaway profile with the same proxy and WebRTC
+  policy collects ICE candidates; a public IP other than the exit
+  is a leak), collision (profiles whose fingerprint signal set is
+  identical are flagged on both sides, manual/imported profiles
+  included).
+- The profile list shows a health dot (green/amber/red) and the
+  editor gains a health panel with per-item results, the last
+  known exit and a re-check button; a WebRTC leak offers a
+  one-click fix (switch the policy to disable non-proxied UDP).
+- Starts refresh the exit/alignment items in the background and
+  re-measure WebRTC when the last measurement is over 24h old.
+- API: GET /api/taps/<id>/health and POST
+  /api/taps/<id>/health/check; the health record is local runtime
+  state and is not part of .cttap exports.
+- The profile card shows the health verdict directly: when a check
+  raises a warning or a problem, the card gains a one-line summary
+  (the most severe item, colour-coded, truncated with the full text
+  on hover); clicking it opens the health panel.
+- Health details are localized end to end: the backend returns a
+  structured code + arguments per item and the UI composes the text
+  in the current language (the API keeps a Chinese detail string).
+- The bottom-right corner shows the current version ("Version:
+  vX.Y.Z"); when an update is available an "Update available" link
+  appears next to it and opens the GitHub release page (this
+  replaces the sidebar app-update box; kernel and sing-box update
+  notices are unchanged). The theme/language buttons move up to
+  make room.
+- The follow-proxy controls for language and timezone are now
+  sliding switches (on by default for new profiles), and the
+  language/timezone dropdowns open by clicking the input itself -
+  the separate arrow buttons are gone.
+- Editor layout: language and timezone now sit side by side
+  directly above the proxy link field (they derive from it).
+  Language, timezone and the proxy link are grouped in a plain
+  bordered box (same style as the hardware-noise box, no title).
+- Sidebar text is larger: main navigation entries are 16.5px
+  semibold, the groups heading 15px bold; group names under it
+  stay regular weight at 15.5px.
+- Editor field order: name / tags / group on the first row, the
+  note as a tall full-width box (two rows high), then seed /
+  platform / platform version, then brand / window / DPR - all
+  three-across rows share one column template so the boxes line
+  up. The seed's random button is gone (an empty seed still
+  auto-generates). Group is a single-pick dropdown with
+  search and a clear button; tags are a multi-pick dropdown with
+  coloured chips. Both dropdowns end with a create button: new
+  groups and tags are stored in a small registry (labels.json in
+  the app home, also exposed at GET/POST /api/labels), and tags
+  carry one of six colours that is also used for the chips in the
+  profile list.
+
 v1.1.0
 - Fingerprint signal allocation: a profile created with an automatic
   seed now receives a seed from a factory-measured catalog (1,439
