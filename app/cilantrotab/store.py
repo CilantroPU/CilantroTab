@@ -61,11 +61,12 @@ DEFAULTS = {
     "gpu_accel": "default",
     "dnt": "default",
     "webrtc_policy": "default",
-    "lang_follow": False,
-    "tz_follow": False,
+    "lang_follow": True,
+    "tz_follow": True,
     "cdp_enabled": False,  # 启动时开放 CDP 调试端口（供自动化框架/Agent 接入）
     "cdp_port": 0,  # 该环境的固定 CDP 端口：首次开启 CDP 启动时分配并记住，之后复用；0 = 未分配
     "persona": None,  # 指纹信号记录（persona.py）：{gpu, mem, audio, cores, source, status, since}；None = 未记录（老环境）
+    "health": None,  # 体检记录（health.py）：{checked_at, exit, items}；本机运行状态，不随导出；None = 未体检
 }
 
 
@@ -272,6 +273,13 @@ def validate_tap(data: dict) -> dict:
         }
     else:
         tap["persona"] = None
+    # 体检记录只认标准形状，坏数据直接丢弃（体检可随时重做）
+    h = tap.get("health")
+    if isinstance(h, dict):
+        from .health import normalize_record
+        tap["health"] = normalize_record(h)
+    else:
+        tap["health"] = None
     return tap
 
 

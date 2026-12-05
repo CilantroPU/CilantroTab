@@ -115,23 +115,38 @@
     <form id="tapForm" novalidate>
       <input type="hidden" id="f_id">
       <div class="grid">
-        <div class="fld"><span data-i18n="fName"></span><input id="f_name" data-i18n-ph="phName"></div>
-        <div class="fld"><span data-i18n="fGroup"></span><input id="f_group" list="groupOptions" data-i18n-ph="phGroup">
-          <datalist id="groupOptions"></datalist>
+        <div class="row3 row3c">
+          <div class="fld"><span data-i18n="fName"></span><input id="f_name" data-i18n-ph="phName"></div>
+          <div class="fld"><span data-i18n="fTags"></span>
+            <div class="combo-field" id="f_tags_box" tabindex="0"><span class="cf-chips" id="f_tags_chips"></span><span class="cf-ph" id="f_tags_ph" data-i18n="tagsPh"></span><span class="cf-chev">▾</span></div>
+          </div>
+          <div class="fld"><span data-i18n="fGroup"></span>
+            <div class="combo-field" id="f_group_box" tabindex="0"><span class="cf-val" id="f_group_val"></span><span class="cf-clear hidden" id="f_group_clear">✕</span><span class="cf-chev">▾</span></div>
+          </div>
         </div>
-        <div class="fld"><span data-i18n="fTags"></span><input id="f_tags" data-i18n-ph="phTags"></div>
-        <div class="fld"><span data-i18n="fNote"></span><input id="f_note" data-i18n-ph="phNote"></div>
+        <div class="fld span2"><span data-i18n="fNote"></span><textarea id="f_note" rows="2"></textarea></div>
+        <div class="row3 row3a">
         <div class="fld"><span data-i18n="fSeed"></span>
-          <span class="inline"><input id="f_seed" type="number" data-i18n-ph="phSeed"><button type="button" id="btnSeed" data-i18n="random"></button></span>
+          <input id="f_seed" type="number" data-i18n-ph="phSeed">
         </div>
         <div class="fld"><span data-i18n="fPlatform"></span>
           <select id="f_platform"><option>windows</option><option>macos</option><option>linux</option></select>
         </div>
         <div class="fld"><span data-i18n="fPlatformVer"></span><input id="f_platform_version" data-i18n-ph="phPlatformVer"></div>
+        </div>
+        <div class="row3 row3b">
         <div class="fld"><span data-i18n="fBrand"></span>
           <select id="f_brand"><option>Chrome</option><option>Edge</option><option>Opera</option><option>Vivaldi</option></select>
         </div>
-        <div class="fld"><span data-i18n="fLanguage"></span><span class="inline grow"><button type="button" id="f_lang_follow" class="follow-btn" data-i18n="followProxy"></button><input id="f_language" placeholder="en-US" autocomplete="off"><button type="button" class="dd-btn" id="dd_lang" tabindex="-1">▾</button></span>
+        <div class="fld"><span data-i18n="fWindow"></span><input id="f_window" data-i18n-ph="phWindow"></div>
+        <div class="fld"><span data-i18n="fDpr"></span>
+          <select id="f_dpr"><option value="1">1.0</option><option value="1.25">1.25</option><option value="1.5">1.5</option></select>
+        </div>
+        </div>
+      </div>
+      <div class="groupbox">
+        <div class="grid">
+        <div class="fld"><span data-i18n="fLanguage"></span><span class="inline grow"><span class="follow-cell"><span data-i18n="followProxy"></span><label class="switch"><input type="checkbox" id="f_lang_follow"><span class="track"></span></label></span><input id="f_language" placeholder="en-US" autocomplete="off"></span>
           <datalist id="lang_options">
             <option value="zh-CN">Chinese (China) (zh-CN)</option>
             <option value="zh-TW">Chinese (Taiwan) (zh-TW)</option>
@@ -250,7 +265,7 @@
             <option value="lb-LU">Luxembourgish (Luxembourg) (lb-LU)</option>
           </datalist>
         </div>
-        <div class="fld"><span data-i18n="fTimezone"></span><span class="inline grow"><button type="button" id="f_tz_follow" class="follow-btn" data-i18n="followProxy"></button><input id="f_timezone" placeholder="America/New_York" autocomplete="off"><button type="button" class="dd-btn" id="dd_tz" tabindex="-1">▾</button></span>
+        <div class="fld"><span data-i18n="fTimezone"></span><span class="inline grow"><span class="follow-cell"><span data-i18n="followProxy"></span><label class="switch"><input type="checkbox" id="f_tz_follow"><span class="track"></span></label></span><input id="f_timezone" placeholder="America/New_York" autocomplete="off"></span>
           <datalist id="tz_options">
             <option value="Africa/Abidjan"></option>
             <option value="Africa/Accra"></option>
@@ -750,17 +765,14 @@
             <option value="WET"></option>
           </datalist>
         </div>
-        <div class="fld"><span data-i18n="fDpr"></span>
-          <select id="f_dpr"><option value="1">1.0</option><option value="1.25">1.25</option><option value="1.5">1.5</option></select>
         </div>
-        <div class="fld"><span data-i18n="fWindow"></span><input id="f_window" data-i18n-ph="phWindow"></div>
-      </div>
       <div class="fld full"><span data-i18n="fProxy"></span>
         <span class="inline grow"><input id="f_proxy" placeholder="ss:// | vless:// | vmess:// | trojan:// | hy2:// | tuic:// | anytls:// | socks5:// | http://">
         <button type="button" id="btnCheckProxy" data-i18n="test"></button></span>
       </div>
       <div id="proxyCheckMsg" class="small"></div>
       <div id="exitInfo" class="small muted"></div>
+      </div>
       <div class="fld full"><span data-i18n="fExtra"></span><input id="f_extra" data-i18n-ph="phExtra"></div>
       <div class="adv full">
         <button type="button" id="advToggle" class="adv-toggle">&gt;&gt;&gt;&nbsp;<span data-i18n="advTitle"></span>&nbsp;&lt;&lt;&lt;</button>
@@ -806,6 +818,14 @@
         </div>
         </div>
       </div>
+      <div id="healthBox" class="health-box hidden">
+        <div class="adv-label" data-i18n="healthTitle"></div>
+        <div id="healthItems" class="health-items"></div>
+        <div class="health-foot">
+          <span id="healthMeta" class="small muted"></span>
+          <button type="button" id="btnHealthCheck" data-i18n="healthCheck"></button>
+        </div>
+      </div>
       <div class="row end">
         <button type="button" id="btnCancel" data-i18n="cancel"></button>
         <button type="submit" class="primary" data-i18n="save"></button>
@@ -813,6 +833,8 @@
     </form>
   </div>
 </div>
+
+<div id="verBar"><span id="verLabel"></span><a id="verUpdate" class="hidden" href="#" rel="noopener"></a></div>
 
 <div class="fab-stack">
   <button id="langToggle" class="fab-btn" aria-label="Language">EN</button>
@@ -843,6 +865,27 @@
 </div>
 
 <div id="ddPanel" class="dd-panel hidden"></div>
+
+<div id="pickPanel" class="pick-panel hidden">
+  <input id="pickSearch" data-i18n-ph="searchPh" autocomplete="off">
+  <div id="pickList" class="pick-list"></div>
+  <button type="button" id="pickCreate" class="pick-create"></button>
+</div>
+
+<div id="labelModal" class="modal hidden">
+  <div class="modal-card confirm-card">
+    <h2 id="labelModalTitle"></h2>
+    <input id="labelName" autocomplete="off">
+    <div id="labelColors" class="label-colors hidden">
+      <span class="cdot" data-c="purple"></span><span class="cdot" data-c="green"></span><span class="cdot" data-c="cyan"></span><span class="cdot" data-c="orange"></span><span class="cdot" data-c="gray"></span><span class="cdot" data-c="red"></span>
+    </div>
+    <div class="row end">
+      <button id="labelCancel" type="button" data-i18n="cancel"></button>
+      <button id="labelOk" type="button" class="primary" data-i18n="createBtn"></button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast hidden"></div>
 <script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>

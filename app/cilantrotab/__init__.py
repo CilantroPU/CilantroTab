@@ -4,5 +4,5 @@
 + 本地 Web 控制台，打包为桌面窗口程序。
 """
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 APP_NAME = "CilantroTab"

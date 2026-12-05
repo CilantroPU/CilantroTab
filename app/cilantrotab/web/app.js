@@ -285,8 +285,6 @@ function renderGroups() {
     a.addEventListener("click", () => { filter = { type: "group", group: g }; syncNav(); renderTaps(); });
     box.appendChild(a);
   }
-  const dl = $("#groupOptions");
-  dl.innerHTML = groupsOf().map(g => `<option value="${esc(g)}">`).join("");
 }
 
 function syncNav() {
@@ -322,6 +320,27 @@ function updX(kind, version) {
   });
   return x;
 }
+/* 右下角版本标签：与左下角「总计」同高；有新版时后面挂「可更新」，
+   点击经服务端在系统浏览器打开 GitHub 发布页（程序更新不再用侧栏提示框）。 */
+function renderVerBar(u) {
+  if (!u || !u.app) return;
+  $("#verLabel").textContent = t("verLabel", { v: u.app.current || "" });
+  const link = $("#verUpdate");
+  if (u.app.available) {
+    link.textContent = t("verUpdate");
+    link.href = u.app.url || "#";
+    link.classList.remove("hidden");
+  } else {
+    link.classList.add("hidden");
+  }
+}
+
+$("#verUpdate").addEventListener("click", async (ev) => {
+  ev.preventDefault();
+  try { await api("/api/updates/app/open", { method: "POST", body: "{}" }); }
+  catch (e) { toast(e.message, 4500); }
+});
+
 async function refreshUpdates() {
   let u;
   try { u = await api("/api/updates"); } catch (e) { return; }
@@ -380,20 +399,7 @@ async function refreshUpdates() {
     }
     box.appendChild(d);
   }
-  if (u.app && u.app.available && updDismissMap().app !== u.app.latest) {
-    const d = document.createElement("div");
-    d.className = "update-item";
-    d.innerHTML = `<span class="grow">${esc(t("appUpdateAvail"))} <b>${esc(u.app.latest)}</b><br><span class="muted">${esc(t("officialVer", { v: u.app.current }))}</span></span>`;
-    const b = document.createElement("button");
-    b.textContent = t("downloadPage");
-    b.addEventListener("click", async () => {
-      try { await api("/api/updates/app/open", { method: "POST", body: "{}" }); }
-      catch (e) { toast(e.message, 4500); }
-    });
-    d.appendChild(b);
-    d.appendChild(updX("app", u.app.latest));
-    box.appendChild(d);
-  }
+  renderVerBar(u);
   if (sbState.status === "done" && sbDoneVersion !== sbState.version) {
     sbDoneVersion = sbState.version;
     toast(t("sbUpdatedToast", { v: sbState.version }));
@@ -466,6 +472,56 @@ function exitChips(e) {
   return s;
 }
 
+function healthDot(e) {
+  const s = e.health_summary;
+  if (!s || (s === "unknown" && !e.health_checked_at)) return "";
+  const key = s === "ok" ? "healthOk" : s === "warn" ? "healthWarn" : s === "bad" ? "healthBad" : "healthUnknown";
+  return `<span class="hdot ${s}" title="${esc(t("healthDotTip", { s: t(key) }))}"></span>`;
+}
+
+/* 体检详情双语拼装：后端给 code+args，前端按界面语言套模板；
+   老记录没有 code 时回落到后端中文 detail。 */
+function healthText(it) {
+  if (!it) return "";
+  const code = it.code || "";
+  const a = it.args || {};
+  const joiner = getLang() === "zh" ? "、" : ", ";
+  if (code === "align_mismatch") {
+    const ps = (a.problems || []).map(function (p) { return t("hd_" + p.code, p); })
+      .filter(function (s) { return s && s.indexOf("hd_") !== 0; });
+    if (ps.length) return ps.join(getLang() === "zh" ? "；" : "; ");
+  }
+  if (code) {
+    if (code === "webrtc_error" && !(a.error || "")) return t("hd_webrtc_error_plain");
+    const vars = {};
+    Object.keys(a).forEach(function (k) {
+      vars[k] = Array.isArray(a[k]) ? a[k].join(joiner) : a[k];
+    });
+    const s = t("hd_" + code, vars);
+    if (s !== "hd_" + code) return s;
+  }
+  return it.detail || "";
+}
+
+/* 卡片行短标签：只给结论（如「WebRTC 有泄漏」），细节在悬停与面板里。 */
+function healthShort(it) {
+  const code = (it && it.code) || "";
+  if (!code) return "";
+  const s = t("hs_" + code);
+  return s !== "hs_" + code ? s : "";
+}
+
+/* 卡片结论行：只在有提醒/异常时出现，显示最严重那一项的短标签，
+   悬停看完整详情，点开看体检面板。 */
+function healthLine(e) {
+  const top = e.health_top;
+  if (!top || (top.status !== "warn" && top.status !== "bad")) return "";
+  const full = healthText(top);
+  const short = healthShort(top);
+  if (!short && !full) return "";
+  return `<div class="hline ${top.status}" data-act="edit" data-id="${e.id}" title="${esc(full)}"><span class="hdot ${top.status}"></span><span class="htext">${esc(short || full)}</span></div>`;
+}
+
 function renderTaps() {
   const list = $("#tapList");
   list.innerHTML = "";
@@ -488,14 +544,15 @@ function renderTaps() {
     const row = document.createElement("div");
     row.className = "tap";
     const tags = (e.tags || []).length
-      ? e.tags.map(t => `<span class="chip">${esc(t)}</span>`).join("") : `<span class="cell plain">${t("noTags")}</span>`;
+      ? e.tags.map(x => `<span class="chip tg-${tagColorOf(x)}">${esc(x)}</span>`).join("") : `<span class="cell plain">${t("noTags")}</span>`;
     row.innerHTML = `
       <span class="c-check"><input type="checkbox" class="tap-check" data-id="${e.id}" ${selected.has(e.id) ? "checked" : ""}></span>
       <div class="who">
         <span class="star ${e.favorite ? "on" : ""}" data-act="fav" data-id="${e.id}" title="${t("fav")}">${e.favorite ? "★" : "☆"}</span>
         <div>
-          <div class="name"><span class="numtag">#${e.num || ""}</span>${esc(e.name)}</div>
+          <div class="name"><span class="numtag">#${e.num || ""}</span>${esc(e.name)}${healthDot(e)}</div>
           <div class="sub"><span class="dot ${e.running ? "on" : ""}"></span>${e.running ? t("runningDot") : ""}${fmtOpened(e.last_opened)} · ${esc(e.platform)}/${esc(e.language)}</div>
+          ${healthLine(e)}
         </div>
       </div>
       <span>${e.running
@@ -771,12 +828,10 @@ function _ddPick(i) {
   _dd.input.value = o.v;
   _ddClose(false);
 }
-function attachCombo(inputId, btnId, listId) {
+function attachCombo(inputId, listId) {
   const input = document.getElementById(inputId);
-  const btn = document.getElementById(btnId);
   if (!input) return;
   input.addEventListener("click", () => { if (!input.disabled) _ddOpen(input, listId); });
-  if (btn) btn.addEventListener("click", (e) => { e.preventDefault(); if (!input.disabled) { _ddOpen(input, listId); input.focus(); } });
   input.addEventListener("input", () => { if (_dd.input === input) _ddRender(); });
   input.addEventListener("keydown", (e) => {
     if (_dd.input !== input) return;
@@ -797,13 +852,176 @@ $("#ddPanel").addEventListener("mousedown", (e) => {
 });
 document.addEventListener("mousedown", (e) => {
   if (!_dd.input) return;
-  if (e.target === _dd.input || e.target.closest("#ddPanel") || e.target.closest(".dd-btn")) return;
+  if (e.target === _dd.input || e.target.closest("#ddPanel")) return;
   _ddClose(true);
 });
-attachCombo("f_language", "dd_lang", "lang_options");
-attachCombo("f_timezone", "dd_tz", "tz_options");
+attachCombo("f_language", "lang_options");
+attachCombo("f_timezone", "tz_options");
 const _editorCard = $("#tapForm") ? $("#tapForm").closest(".modal-card") : null;
-if (_editorCard) _editorCard.addEventListener("scroll", () => { if (_dd.input) _ddClose(true); });
+if (_editorCard) _editorCard.addEventListener("scroll", () => { if (_dd.input) _ddClose(true); closePick(); });
+
+/* ---------------- 分组 / 标签（下拉选择 + 注册表） ---------------- */
+let _labels = { groups: [], tags: [] };
+let _tagColors = {};
+let _selGroup = "";
+let _selTags = [];
+
+function tagColorOf(name) { return _tagColors[name] || "purple"; }
+
+function _syncTagColors() {
+  _tagColors = {};
+  (_labels.tags || []).forEach(x => { _tagColors[x.name] = x.color || "purple"; });
+}
+
+async function loadLabels() {
+  try {
+    const d = await api("/api/labels");
+    if (d && typeof d === "object") _labels = { groups: d.groups || [], tags: d.tags || [] };
+  } catch (e) { /* 注册表读不到不挡编辑 */ }
+  _syncTagColors();
+}
+
+function allGroupNames() {
+  const seen = [], set = {};
+  (_labels.groups || []).concat(groupsOf()).forEach(g => {
+    if (g && !set[g]) { set[g] = 1; seen.push(g); }
+  });
+  return seen;
+}
+function allTagNames() {
+  const seen = [], set = {};
+  (_labels.tags || []).forEach(x => { if (!set[x.name]) { set[x.name] = 1; seen.push(x.name); } });
+  (taps || []).forEach(e => (e.tags || []).forEach(x => {
+    if (!set[x]) { set[x] = 1; seen.push(x); }
+  }));
+  return seen;
+}
+
+function renderGroupField() {
+  const v = $("#f_group_val");
+  v.textContent = _selGroup || t("phGroup");
+  v.classList.toggle("ph", !_selGroup);
+  $("#f_group_clear").classList.toggle("hidden", !_selGroup);
+}
+function renderTagsField() {
+  $("#f_tags_chips").innerHTML = _selTags.map(x =>
+    `<span class="chip tg-${tagColorOf(x)}">${esc(x)}</span>`).join("");
+  $("#f_tags_ph").classList.toggle("hidden", _selTags.length > 0);
+}
+
+/* 选择面板：分组单选 / 标签多选，带搜索与新建入口 */
+const _pick = { mode: null, anchor: null };
+function openPick(mode, anchor) {
+  if (_pick.mode === mode && !$("#pickPanel").classList.contains("hidden")) { closePick(); return; }
+  _pick.mode = mode; _pick.anchor = anchor;
+  $("#pickCreate").textContent = mode === "group" ? t("newGroupBtn") : t("newTagBtn");
+  $("#pickSearch").value = "";
+  $("#pickPanel").classList.remove("hidden");
+  placePick();
+  renderPick();
+  $("#pickSearch").focus();
+}
+function closePick() {
+  _pick.mode = null; _pick.anchor = null;
+  $("#pickPanel").classList.add("hidden");
+}
+function placePick() {
+  const p = $("#pickPanel"), r = _pick.anchor.getBoundingClientRect();
+  p.style.left = r.left + "px";
+  p.style.top = (r.bottom + 4) + "px";
+  p.style.width = Math.max(260, r.width) + "px";
+}
+function renderPick() {
+  const list = $("#pickList");
+  const f = $("#pickSearch").value.trim().toLowerCase();
+  if (_pick.mode === "group") {
+    list.classList.add("rows");
+    const items = allGroupNames().filter(g => !f || g.toLowerCase().indexOf(f) >= 0);
+    list.innerHTML = items.length
+      ? items.map(g => `<div class="pick-item" data-g="${esc(g)}">${esc(g)}</div>`).join("")
+      : `<div class="pick-empty">—</div>`;
+  } else if (_pick.mode === "tags") {
+    list.classList.remove("rows");
+    const items = allTagNames().filter(x => !f || x.toLowerCase().indexOf(f) >= 0);
+    list.innerHTML = items.length
+      ? items.map(x => `<span class="chip tg-${tagColorOf(x)}${_selTags.indexOf(x) >= 0 ? " sel" : ""}" data-t="${esc(x)}">${esc(x)}</span>`).join("")
+      : `<div class="pick-empty">—</div>`;
+  }
+}
+$("#pickSearch").addEventListener("input", renderPick);
+$("#pickList").addEventListener("mousedown", (e) => {
+  const gi = e.target.closest(".pick-item");
+  if (gi) { e.preventDefault(); _selGroup = gi.dataset.g; renderGroupField(); closePick(); return; }
+  const chip = e.target.closest(".chip[data-t]");
+  if (chip) {
+    e.preventDefault();
+    const name = chip.dataset.t, i = _selTags.indexOf(name);
+    if (i >= 0) _selTags.splice(i, 1);
+    else if (_selTags.length < 8) _selTags.push(name);
+    renderTagsField(); renderPick();
+  }
+});
+$("#pickCreate").addEventListener("click", () => {
+  const m = _pick.mode; closePick(); openLabelModal(m);
+});
+document.addEventListener("mousedown", (e) => {
+  if (!_pick.mode) return;
+  if (e.target.closest("#pickPanel") || e.target.closest("#f_group_box") || e.target.closest("#f_tags_box")) return;
+  closePick();
+});
+$("#f_group_box").addEventListener("click", (e) => {
+  if (e.target.closest("#f_group_clear")) return;
+  openPick("group", $("#f_group_box"));
+});
+$("#f_group_clear").addEventListener("click", (e) => {
+  e.stopPropagation();
+  _selGroup = ""; renderGroupField();
+});
+$("#f_tags_box").addEventListener("click", () => openPick("tags", $("#f_tags_box")));
+
+/* 新建分组 / 标签弹窗 */
+const _lm = { mode: "group", color: "purple" };
+function openLabelModal(mode) {
+  _lm.mode = mode === "group" ? "group" : "tag";
+  _lm.color = "purple";
+  $("#labelModalTitle").textContent = _lm.mode === "group" ? t("createGroup") : t("createTag");
+  const inp = $("#labelName");
+  inp.placeholder = _lm.mode === "group" ? t("groupNamePh") : t("tagNamePh");
+  inp.value = "";
+  $("#labelColors").classList.toggle("hidden", _lm.mode !== "tag");
+  document.querySelectorAll("#labelColors .cdot").forEach(d =>
+    d.classList.toggle("sel", d.dataset.c === _lm.color));
+  $("#labelModal").classList.remove("hidden");
+  setTimeout(() => inp.focus(), 30);
+}
+function closeLabelModal() { $("#labelModal").classList.add("hidden"); }
+document.querySelectorAll("#labelColors .cdot").forEach(d => {
+  d.addEventListener("click", () => {
+    _lm.color = d.dataset.c;
+    document.querySelectorAll("#labelColors .cdot").forEach(x =>
+      x.classList.toggle("sel", x === d));
+  });
+});
+$("#labelCancel").addEventListener("click", closeLabelModal);
+$("#labelModal").addEventListener("mousedown", (e) => {
+  if (e.target === e.currentTarget) closeLabelModal();
+});
+$("#labelOk").addEventListener("click", async () => {
+  const name = $("#labelName").value.trim();
+  if (!name) { $("#labelName").focus(); return; }
+  try {
+    if (_lm.mode === "group") {
+      _labels = await api("/api/labels/group", { method: "POST", body: JSON.stringify({ name }) });
+      _selGroup = name;
+    } else {
+      _labels = await api("/api/labels/tag", { method: "POST", body: JSON.stringify({ name, color: _lm.color }) });
+      if (_selTags.indexOf(name) < 0 && _selTags.length < 8) _selTags.push(name);
+    }
+    _syncTagColors();
+    renderGroupField(); renderTagsField(); renderTaps();
+    closeLabelModal();
+  } catch (e) { toast(String(e.message || e)); }
+});
 
 /* ---------------- 编辑器 ---------------- */
 let _editSnapshot = null;   // 编辑模式打开时的字段快照（JSON 串），保存时比对有没有改动
@@ -811,8 +1029,11 @@ function openEditor(tap) {
   $("#modalTitle").textContent = tap ? t("modalEdit", { id: tap.id }) : t("modalCreate");
   $("#f_id").value = tap ? tap.id : "";
   $("#f_name").value = tap ? tap.name : "";
-  $("#f_group").value = tap ? (tap.group || "") : "";
-  $("#f_tags").value = tap ? (tap.tags || []).join(", ") : "";
+  _selGroup = tap ? (tap.group || "") : "";
+  _selTags = tap ? (tap.tags || []).slice() : [];
+  renderGroupField();
+  renderTagsField();
+  loadLabels();
   $("#f_note").value = tap ? (tap.note || "") : "";
   $("#f_seed").value = tap ? tap.seed : "";
   $("#f_platform").value = tap ? tap.platform : "windows";
@@ -845,8 +1066,8 @@ function openEditor(tap) {
   } else {
     cdpInfo.classList.add("hidden");
   }
-  setFollow("lang", !!(tap && tap.lang_follow));
-  setFollow("tz", !!(tap && tap.tz_follow));
+  setFollow("lang", tap ? !!tap.lang_follow : true);
+  setFollow("tz", tap ? !!tap.tz_follow : true);
   $("#canvasWarn").classList.toggle("hidden", $("#f_noise_canvas").checked);
   $("#proxyCheckMsg").textContent = "";
   const xi = $("#exitInfo");
@@ -856,16 +1077,78 @@ function openEditor(tap) {
       ? t("exitLine", { proto: (x.protocol || "").toUpperCase(), enc: x.encrypted ? t("encTag") : t("plainTag"), ip: x.ip || "", country: x.country || "", tz: x.timezone || "" })
       : t("exitFailLine", { e: x.error || "" });
   } else xi.textContent = "";
+  loadHealthPanel(tap);
   _editSnapshot = tap ? JSON.stringify(collectPayload()) : null;
   $("#modal").classList.remove("hidden");
 }
 
+/* ---------------- 环境体检面板（编辑器内，旁路显示，不拦保存/启动） ---------------- */
+function loadHealthPanel(tap) {
+  const box = $("#healthBox");
+  if (!tap) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  $("#healthItems").innerHTML = "";
+  $("#healthMeta").textContent = "";
+  api("/api/taps/" + encodeURIComponent(tap.id) + "/health").then(function (r) {
+    if ($("#f_id").value !== tap.id) return;
+    renderHealth(r.health, tap);
+  }).catch(function () {});
+}
+
+function renderHealth(h, tap) {
+  if (!h) return;
+  const items = h.items || {};
+  const order = [["exit", "healthExit"], ["align", "healthAlign"], ["webrtc", "healthWebrtc"], ["collision", "healthCollision"]];
+  let html = "";
+  order.forEach(function (pair) {
+    const it = items[pair[0]] || { status: "unknown", detail: "" };
+    html += `<div class="hitem"><span class="hdot ${it.status}"></span><span class="hname">${t(pair[1])}</span><span class="hdetail">${esc(healthText(it) || t("healthUnknown"))}</span>`;
+    if (pair[0] === "webrtc" && it.status === "bad" && tap && (tap.webrtc_policy || "default") !== "noudp") {
+      html += `<button type="button" class="hfix" id="btnFixWebrtc">${t("healthFixWebrtc")}</button>`;
+    }
+    html += `</div>`;
+  });
+  $("#healthItems").innerHTML = html;
+  const meta = [];
+  if (h.exit) meta.push(t("healthLastExit", { ip: h.exit.ip || "", country: h.exit.country || "", tz: h.exit.timezone || "" }));
+  meta.push(h.checked_at ? t("healthAt", { time: new Date(h.checked_at * 1000).toLocaleString() }) : t("healthNever"));
+  $("#healthMeta").textContent = meta.join(" · ");
+  const fb = $("#btnFixWebrtc");
+  if (fb) fb.addEventListener("click", fixWebrtc);
+}
+
+async function fixWebrtc() {
+  const id = $("#f_id").value;
+  if (!id) return;
+  try {
+    await api("/api/taps/" + encodeURIComponent(id), { method: "PUT", body: JSON.stringify({ webrtc_policy: "noudp" }) });
+    segSet("seg_webrtc", "noudp");
+    const fb = $("#btnFixWebrtc");
+    if (fb) fb.remove();
+    $("#healthMeta").textContent = t("healthFixed");
+    refreshTaps();
+  } catch (e) { /* 失败保持原状 */ }
+}
+
+$("#btnHealthCheck").addEventListener("click", async () => {
+  const id = $("#f_id").value;
+  if (!id) return;
+  const btn = $("#btnHealthCheck");
+  btn.disabled = true;
+  btn.textContent = t("healthChecking");
+  try {
+    const r = await api("/api/taps/" + encodeURIComponent(id) + "/health/check", { method: "POST", body: "{}" });
+    const tap = taps.find(function (x) { return x.id === id; });
+    renderHealth(r.health, tap);
+    refreshTaps();
+  } catch (e) { /* 失败保持原状 */ }
+  btn.disabled = false;
+  btn.textContent = t("healthCheck");
+});
+
 $("#btnNew").addEventListener("click", () => openEditor(null));
 $("#btnCancel").addEventListener("click", () => $("#modal").classList.add("hidden"));
 $("#modal").addEventListener("click", (ev) => { if (ev.target === $("#modal")) $("#modal").classList.add("hidden"); });
-$("#btnSeed").addEventListener("click", () => {
-  $("#f_seed").value = Math.floor(10000000 + Math.random() * 89999999);
-});
 function segSet(id, v) {
   const el = document.getElementById(id);
   if (!el) return;
@@ -885,22 +1168,19 @@ document.querySelectorAll(".seg").forEach((seg) => {
   });
 });
 function setFollow(which, on) {
-  const btn = document.getElementById(which === "lang" ? "f_lang_follow" : "f_tz_follow");
+  const sw = document.getElementById(which === "lang" ? "f_lang_follow" : "f_tz_follow");
   const sel = document.getElementById(which === "lang" ? "f_language" : "f_timezone");
-  if (btn) btn.classList.toggle("on", !!on);
+  if (sw) sw.checked = !!on;
   if (sel) sel.disabled = !!on;
 }
 function followOn(which) {
-  const btn = document.getElementById(which === "lang" ? "f_lang_follow" : "f_tz_follow");
-  return !!(btn && btn.classList.contains("on"));
+  const sw = document.getElementById(which === "lang" ? "f_lang_follow" : "f_tz_follow");
+  return !!(sw && sw.checked);
 }
 [["f_lang_follow", "lang"], ["f_tz_follow", "tz"]].forEach(([id, which]) => {
-  const btn = document.getElementById(id);
-  if (!btn) return;
-  btn.addEventListener("click", (e) => {
-    e.preventDefault();
-    setFollow(which, !followOn(which));
-  });
+  const sw = document.getElementById(id);
+  if (!sw) return;
+  sw.addEventListener("change", () => setFollow(which, sw.checked));
 });
 $("#f_noise_canvas").addEventListener("change", () => {
   $("#canvasWarn").classList.toggle("hidden", $("#f_noise_canvas").checked);
@@ -962,8 +1242,8 @@ $("#btnCheckProxy").addEventListener("click", async () => {
 function collectPayload() {
   return {
     name: $("#f_name").value.trim(),
-    group: $("#f_group").value.trim(),
-    tags: $("#f_tags").value,
+    group: _selGroup,
+    tags: _selTags.slice(),
     note: $("#f_note").value.trim(),
     seed: $("#f_seed").value ? Number($("#f_seed").value) : 0,
     platform: $("#f_platform").value,
@@ -1158,6 +1438,7 @@ async function ctRequestClose() {
 window.ctRequestClose = ctRequestClose;
 
 /* ---------------- 启动 ---------------- */
+loadLabels().then(() => renderTaps());
 refreshKernel();
 refreshApiToken();
 refreshSingbox();

@@ -7,6 +7,7 @@ API：
   GET    /api/taps                     POST /api/taps
   GET    /api/taps/<id>                PUT /api/taps/<id>     DELETE /api/taps/<id>
   POST   /api/taps/<id>/start|stop
+  GET    /api/taps/<id>/health         POST /api/taps/<id>/health/check → 环境体检（旁路，不拦启动）
   POST   /api/taps/export              {ids, mode} → 打包 .cttap；GET /api/exports/<文件名> 下载
   POST   /api/taps/import              （multipart 上传 .cttap，兼容旧 .ctenv，逐个生成新环境）
   POST   /api/proxy/check              {link, port?} → 解析 + sing-box check
@@ -31,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
-from . import paths, persona, proxycache, singbox, store, sysinfo, transfer, updates
+from . import health, paths, persona, proxycache, singbox, store, sysinfo, transfer, updates
 from .kernel import KernelManager
 from .launcher import Launcher, LaunchError
 from .proxy import (COUNTRY_LOCALE, ProxyError, ProxyManager, geo_via_proxy,
@@ -193,6 +194,77 @@ def new_api_token() -> str:
     return _secrets.token_hex(16)
 
 
+# ------------------------------------------------------------ 分组 / 标签注册表
+TAG_COLORS = ("purple", "green", "cyan", "orange", "gray", "red")
+
+
+def _labels_file() -> Path:
+    return paths.app_home() / "labels.json"
+
+
+def load_labels() -> dict:
+    """分组/标签注册表：新建但还没被任何环境使用的分组也要留住，
+    标签带颜色。结构 {groups: [name], tags: [{name, color}]}；
+    文件缺失/损坏回空表，不挡启动。"""
+    out: dict = {"groups": [], "tags": []}
+    try:
+        data = json.loads(_labels_file().read_text(encoding="utf-8"))
+    except Exception:
+        return out
+    if not isinstance(data, dict):
+        return out
+    seen_g = set()
+    for g in data.get("groups") or []:
+        name = str(g or "").strip()[:32]
+        if name and name not in seen_g:
+            seen_g.add(name)
+            out["groups"].append(name)
+    seen_t = set()
+    for item in data.get("tags") or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "").strip()[:24]
+            color = str(item.get("color") or "purple")
+        else:
+            name, color = str(item or "").strip()[:24], "purple"
+        if name and name not in seen_t:
+            seen_t.add(name)
+            out["tags"].append({"name": name,
+                                "color": color if color in TAG_COLORS else "purple"})
+    return out
+
+
+def save_labels(data: dict) -> None:
+    paths.ensure_dirs()
+    f = _labels_file()
+    tmp = f.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(f)
+
+
+def add_label_group(name: str) -> dict:
+    data = load_labels()
+    name = str(name or "").strip()[:32]
+    if name and name not in data["groups"]:
+        data["groups"].append(name)
+        save_labels(data)
+    return data
+
+
+def add_label_tag(name: str, color: str) -> dict:
+    data = load_labels()
+    name = str(name or "").strip()[:24]
+    color = color if color in TAG_COLORS else "purple"
+    if name:
+        for t in data["tags"]:
+            if t["name"] == name:
+                t["color"] = color
+                break
+        else:
+            data["tags"].append({"name": name, "color": color})
+        save_labels(data)
+    return data
+
+
 class App:
     def __init__(self) -> None:
         paths.ensure_dirs()
@@ -352,7 +424,8 @@ class App:
         return compute_warnings(store.list_taps(), proxycache.all_records())
 
     def tap_view(self, tap: dict, *, full: bool = False,
-                 warn_ctx: dict | None = None) -> dict:
+                 warn_ctx: dict | None = None,
+                 health_ctx: dict | None = None) -> dict:
         v = dict(tap)
         link = str(tap.get("proxy_link") or "").strip()
         v["proxy_masked"] = store.mask_proxy(link)
@@ -369,11 +442,83 @@ class App:
         ctx = warn_ctx if warn_ctx is not None else self._warn_ctx()
         v["warnings"] = ctx.get(str(tap.get("id")), [])
         v["persona_status"] = persona.effective_status(tap)
+        hv = health.view(tap, cmap=health_ctx)
+        v["health_summary"] = hv["summary"]
+        v["health_checked_at"] = hv["checked_at"]
+        v["health_top"] = hv.get("top")
+        if full:
+            v["health"] = hv
         return v
 
     def list_taps(self) -> list[dict]:
-        ctx = self._warn_ctx()
-        return [self.tap_view(e, warn_ctx=ctx) for e in store.list_taps()]
+        taps = store.list_taps()
+        ctx = compute_warnings(taps, proxycache.all_records())
+        cmap = health.collision_map(taps)
+        return [self.tap_view(e, warn_ctx=ctx, health_ctx=cmap) for e in taps]
+
+    # ------------------------------------------------------------ 环境体检
+    def run_health_check(self, tap: dict) -> dict:
+        """手动体检：拨测出口 → 对齐比对 → WebRTC 实测，落盘后返回体检视图。
+
+        全程旁路：只写体检记录，不改环境任何设置，不影响启动。
+        """
+        now = int(time.time())
+        rec = health.normalize_record(tap.get("health"))
+        link = str(tap.get("proxy_link") or "").strip()
+        if link:
+            probe = probe_link(link, force=True)
+        else:
+            probe = health.direct_probe()
+        health.apply_probe(rec, probe, now)
+        rec["items"]["align"] = health.compute_align(tap, rec.get("exit"), now)
+        exit_ip = (rec.get("exit") or {}).get("ip") or ""
+        try:
+            rec["items"]["webrtc"] = health.measure_webrtc(
+                tap, self.local_base, exit_ip)
+        except Exception as e:  # noqa: BLE001 - 测不成记未检测，不让体检整体失败
+            rec["items"]["webrtc"] = {
+                "status": "unknown",
+                "detail": ("WebRTC 检测未完成：" + str(e))[:70],
+                "at": int(time.time()), "code": "webrtc_error",
+                "args": {"error": str(e)[:50]}}
+        rec["checked_at"] = int(time.time())
+        store.update_tap(tap["id"], {"health": rec})
+        fresh = store.get_tap(tap["id"])
+        return health.view(fresh, all_taps=store.list_taps())
+
+    def health_after_start(self, tap_id: str) -> None:
+        """启动后后台补体检（不挡启动、不弹窗）：有新鲜出口记录就顺带更新
+        出口/对齐两项；WebRTC 超过 24 小时没测过就后台实测一次。"""
+        try:
+            tap = store.get_tap(tap_id)
+            if tap is None:
+                return
+            now = int(time.time())
+            rec = health.normalize_record(tap.get("health"))
+            changed = False
+            link = str(tap.get("proxy_link") or "").strip()
+            prec = proxycache.get(link) if link else None
+            if prec and prec.get("ok"):
+                health.apply_probe(rec, prec, now)
+                rec["items"]["align"] = health.compute_align(
+                    tap, rec.get("exit"), now)
+                changed = True
+            w = (rec.get("items") or {}).get("webrtc") or {}
+            if now - int(w.get("at") or 0) > 24 * 3600:
+                exit_ip = (rec.get("exit") or {}).get("ip") or ""
+                try:
+                    rec["items"]["webrtc"] = health.measure_webrtc(
+                        tap, self.local_base, exit_ip)
+                except Exception:  # noqa: BLE001
+                    rec["items"]["webrtc"] = {
+                        "status": "unknown", "detail": "WebRTC 检测未完成",
+                        "at": now, "code": "webrtc_error", "args": {}}
+                changed = True
+            if changed:
+                rec["checked_at"] = now
+                store.update_tap(tap_id, {"health": rec})
+        except Exception:  # noqa: BLE001 - 后台体检失败静默
+            pass
 
     def ensure_probe(self, tap: dict) -> dict | None:
         """保存/启动时顺带验代理：该环境的代理没有新鲜出口记录时拨测一次。"""
@@ -575,6 +720,8 @@ def make_handler(app: App):
                     s = load_api_settings()
                     return self._ok({"enabled": s["api_enabled"],
                                      "token_hint": ("…" + s["token"][-4:]) if s["token"] else ""})
+                if path == "/api/labels":
+                    return self._ok(load_labels())
                 m = re.match(r"^/ip/([\w-]+)$", path)
                 if m:
                     tap = store.get_tap(m.group(1))
@@ -598,6 +745,14 @@ def make_handler(app: App):
                     return
                 if path == "/api/taps":
                     return self._ok(app.list_taps())
+                m = re.match(r"^/api/taps/([\w#-]+)/health$", path)
+                if m:
+                    rid = resolve_tap_ref(m.group(1))
+                    tap = store.get_tap(rid) if rid else None
+                    if tap is None:
+                        return self._err(404, "环境不存在")
+                    return self._ok({"health": health.view(
+                        tap, all_taps=store.list_taps())})
                 m = re.match(r"^/api/taps/([\w#-]+)$", path)
                 if m:
                     rid = resolve_tap_ref(m.group(1))
@@ -616,6 +771,17 @@ def make_handler(app: App):
             if gate is not None:
                 return self._err(gate[0], gate[1])
             try:
+                if path == "/api/labels/group":
+                    name = str(self._body_json().get("name") or "").strip()
+                    if not name:
+                        return self._err(400, "分组名不能为空")
+                    return self._ok(add_label_group(name))
+                if path == "/api/labels/tag":
+                    body = self._body_json()
+                    name = str(body.get("name") or "").strip()
+                    if not name:
+                        return self._err(400, "标签名不能为空")
+                    return self._ok(add_label_tag(name, str(body.get("color") or "purple")))
                 if path == "/api/ui-lang":
                     lang = str(self._body_json().get("lang") or "zh")
                     app.ui_lang = lang if lang in ("zh", "en") else "zh"
@@ -761,6 +927,13 @@ def make_handler(app: App):
                         except ValueError:
                             pass
                     return self._ok(result)
+                m = re.match(r"^/api/taps/([\w#-]+)/health/check$", path)
+                if m:
+                    tap_id = resolve_tap_ref(m.group(1))
+                    tap0 = store.get_tap(tap_id) if tap_id else None
+                    if tap0 is None:
+                        return self._err(404, "环境不存在")
+                    return self._ok({"health": app.run_health_check(tap0)})
                 m = re.match(r"^/api/taps/([\w#-]+)/(start|stop)$", path)
                 if m:
                     tap_id, action = resolve_tap_ref(m.group(1)), m.group(2)
@@ -787,6 +960,9 @@ def make_handler(app: App):
                         if link and not proxycache.is_fresh(proxycache.get(link)):
                             threading.Thread(target=probe_link, args=(link,),
                                              daemon=True).start()
+                        # 启动后后台补体检（出口/对齐顺带更新，WebRTC 过期才实测）
+                        threading.Thread(target=app.health_after_start,
+                                         args=(tap_id,), daemon=True).start()
                     tap = store.get_tap(tap_id)
                     resp = app.tap_view(tap) | rt
                     if probe_rec is not None:
