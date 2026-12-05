@@ -52,6 +52,20 @@ All responses are JSON: `{"ok": true, "data": ...}` or
    and use its `webSocketDebuggerUrl`.
 4. **Stop when done**: `POST /api/taps/<id>/stop`.
 
+## Health check
+
+`GET /api/taps/<id>/health` returns the profile's health record; `POST
+/api/taps/<id>/health/check` runs a fresh check (a few seconds) and returns
+the updated record. Items: `exit` (proxy reachability and exit-country
+drift), `align` (timezone/language vs the exit country), `webrtc` (measured
+WebRTC leak: a public IP other than the exit means the real address leaks),
+`collision` (another profile shares the same fingerprint signal set). Each
+item has `status` (`ok`/`warn`/`bad`/`unknown`) and a human-readable
+`detail`; the top-level `summary` is the worst status. Before starting work
+on a profile you did not just create, read its health: a `bad` webrtc item
+or a `warn` align item is worth fixing (or reporting) first. The check is a
+side channel - it never changes profile settings and never blocks a start.
+
 ## Creating environments
 
 `POST /api/taps` with fields like
