@@ -33,6 +33,8 @@ never change, and are never reused after deletion, so addressing by number can n
 | **DELETE** /api/taps/\<id\> | Delete a profile (stopped first) |
 | **POST** /api/taps/delete | Batch delete: `{ids: [...]}` (ids or numbers) |
 | **POST** /api/taps/\<id\>/start | Start a profile; returns runtime state (includes the cdp address when CDP is on). While `persona_status` in the profile detail is `checking`, start returns 409 (the fingerprint signal set is not final yet — retry shortly); external calls also get a `probe` field (the pre-start proxy test result) |
+| **GET** /api/taps/\<id\>/health | Read the health record (exit drift / timezone-language alignment / measured WebRTC leak / signal collision; each item has status, a Chinese detail and structured code/args, with an overall summary and a representative top item) |
+| **POST** /api/taps/\<id\>/health/check | Run a health check and return the updated record; a side-channel check that never changes settings or blocks a start |
 | **POST** /api/taps/\<id\>/stop | Stop a profile |
 | **POST** /api/taps/export | Export a .cttap package: `{ids: [...], mode: "config" \| "full"}`, then download via GET /api/exports/\<filename\> |
 | **POST** /api/taps/import | Multipart upload of a .cttap file to import |

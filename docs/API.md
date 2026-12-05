@@ -33,6 +33,8 @@
 | **DELETE** /api/taps/\<id\> | 删除环境（先停后删） |
 | **POST** /api/taps/delete | 批量删除：`{ids: [...]}` |
 | **POST** /api/taps/\<id\>/start | 启动环境，返回运行状态（开了 CDP 时含 cdp 地址）。环境详情里的 `persona_status` 为 `checking` 时返回 409（指纹信号尚未定案，稍候再启动）；外部调用时响应还带 `probe` 字段（启动前代理拨测结果） |
+| **GET** /api/taps/\<id\>/health | 读环境体检记录（exit 出口漂移 / align 时区语言对齐 / webrtc 泄漏实测 / collision 信号撞车，每项带 status、中文 detail 与结构化 code/args，顶层 summary 汇总、top 为代表项） |
+| **POST** /api/taps/\<id\>/health/check | 触发一次体检并返回更新后的记录；旁路检查，不改设置、不拦启动 |
 | **POST** /api/taps/\<id\>/stop | 停止环境 |
 | **POST** /api/taps/export | 导出 .cttap：`{ids: [...], mode: "config" \| "full"}`，再 GET /api/exports/\<文件名\> 下载 |
 | **POST** /api/taps/import | multipart 上传 .cttap 文件导入 |
