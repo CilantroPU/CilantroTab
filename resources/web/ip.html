@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TAP_NAME__</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: #e9eaf0;
+    font: 15px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    background:
+      radial-gradient(1100px 750px at 12% -10%, #2b2f4a 0%, transparent 55%),
+      radial-gradient(900px 650px at 110% 110%, #233246 0%, transparent 50%),
+      linear-gradient(160deg, #17181f, #101116);
+    display: flex; align-items: flex-start; justify-content: center; padding: 48px 18px;
+  }
+  .card {
+    width: 680px; max-width: 94vw; border-radius: 20px; padding: 30px 34px;
+    background: rgba(31, 32, 42, .66); border: 1px solid rgba(255,255,255,.1);
+    backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%);
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  }
+  .tap-name { font-size: 13px; color: #7cc24d; letter-spacing: 2px; }
+  h1 { margin: 4px 0 2px; font-size: 26px; }
+  .status { color: #8b8fa3; margin-bottom: 18px; }
+  .ip { font-size: 40px; font-weight: 700; letter-spacing: .5px; margin: 6px 0 2px; word-break: break-all; }
+  .loc { font-size: 17px; color: #2fbf71; margin-bottom: 22px; }
+  .loc.fail { color: #ff9d97; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td { padding: 8px 6px; border-top: 1px solid rgba(255,255,255,.07); vertical-align: top; }
+  td.k { color: #8b8fa3; width: 110px; white-space: nowrap; }
+  td.v { word-break: break-all; }
+  .expect { color: #8b8fa3; font-size: 12.5px; }
+  .ok { color: #2fbf71; }
+  .cdp-link { color: #35b6f6; cursor: pointer; font-family: Consolas, "Courier New", monospace; font-size: 12.5px; }
+  .foot { margin-top: 20px; color: #5d6072; font-size: 12px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="tap-name" id="eb">CilantroTab 指纹环境</div>
+  <h1 id="tapName">__TAP_NAME__</h1>
+  <div class="status" id="status"></div>
+  <div class="ip" id="ip">…</div>
+  <div class="loc" id="loc"></div>
+  <table>
+    <tr><td class="k" id="kUa">用户代理 UA</td><td class="v" id="ua"></td></tr>
+    <tr><td class="k" id="kLang">语言</td><td class="v"><span id="lang"></span> <span class="expect" id="langExp"></span></td></tr>
+    <tr><td class="k" id="kTz">时区</td><td class="v"><span id="tz"></span> <span class="expect" id="tzExp"></span></td></tr>
+    <tr><td class="k" id="kScr">屏幕</td><td class="v" id="scr"></td></tr>
+    <tr><td class="k" id="kPlat">平台</td><td class="v" id="plat"></td></tr>
+    <tr><td class="k" id="kCdp">CDP 调试</td><td class="v" id="cdp"></td></tr>
+  </table>
+  <div class="foot" id="foot"></div>
+</div>
+<script>
+"use strict";
+const EXPECT = __TAP_JSON__;
+const CDP = __CDP_JSON__;
+const S = ({
+  zh: { eb: "CilantroTab 指纹环境", ua: "用户代理 UA", lang: "语言", tz: "时区", scr: "屏幕", plat: "平台", cdp: "CDP 调试", cdpOff: "未开启（在环境编辑 → 更多设置里打开）", cdpPending: "已开启，地址未就绪（环境未运行或刚启动）", cdpCopy: "点击复制", cdpCopied: "已复制 ✓",
+        querying: "正在查询出口 IP…（经本环境的代理）", done: "出口查询完成", doneAlt: "出口查询完成（备用源）",
+        failed: "查询失败", failLoc: "无法通过当前出口访问查询服务，请检查代理是否可用", statusFailed: "出口查询失败",
+        expect: "期望 ", mismatch: "（不一致）",
+        foot: "本页由 CilantroTab 在本机提供；与「期望」不一致时，请检查环境配置与代理。" },
+  en: { eb: "CilantroTab Fingerprint Profile", ua: "User Agent", lang: "Language", tz: "Timezone", scr: "Screen", plat: "Platform", cdp: "CDP debug", cdpOff: "Off (enable it in profile edit, More settings)", cdpPending: "On, address not ready (profile not running or just started)", cdpCopy: "Click to copy", cdpCopied: "Copied ✓",
+        querying: "Checking exit IP… (via this profile's proxy)", done: "Exit check complete", doneAlt: "Exit check complete (fallback source)",
+        failed: "Check failed", failLoc: "Cannot reach the lookup service through the current exit; check the proxy", statusFailed: "Exit check failed",
+        expect: "Expected ", mismatch: " (mismatch)",
+        foot: "Served locally by CilantroTab. If a value differs from “Expected”, check the profile config and proxy." },
+})["__UI_LANG__"] || {
+  eb: "CilantroTab 指纹环境", ua: "用户代理 UA", lang: "语言", tz: "时区", scr: "屏幕", plat: "平台", cdp: "CDP 调试", cdpOff: "未开启（在环境编辑 → 更多设置里打开）", cdpPending: "已开启，地址未就绪（环境未运行或刚启动）", cdpCopy: "点击复制", cdpCopied: "已复制 ✓",
+  querying: "正在查询出口 IP…（经本环境的代理）", done: "出口查询完成", doneAlt: "出口查询完成（备用源）",
+  failed: "查询失败", failLoc: "无法通过当前出口访问查询服务，请检查代理是否可用", statusFailed: "出口查询失败",
+  expect: "期望 ", mismatch: "（不一致）",
+  foot: "本页由 CilantroTab 在本机提供；与「期望」不一致时，请检查环境配置与代理。" };
+document.getElementById("eb").textContent = S.eb;
+document.getElementById("kUa").textContent = S.ua;
+document.getElementById("kLang").textContent = S.lang;
+document.getElementById("kTz").textContent = S.tz;
+document.getElementById("kScr").textContent = S.scr;
+document.getElementById("kPlat").textContent = S.plat;
+document.getElementById("kCdp").textContent = S.cdp;
+(function () {
+  const el = document.getElementById("cdp");
+  if (CDP.ws) {
+    const a = document.createElement("span");
+    a.className = "cdp-link"; a.textContent = CDP.ws; a.title = S.cdpCopy;
+    a.onclick = function () {
+      if (navigator.clipboard) navigator.clipboard.writeText(CDP.ws);
+      a.textContent = S.cdpCopied;
+      setTimeout(function () { a.textContent = CDP.ws; }, 1200);
+    };
+    el.appendChild(a);
+  } else {
+    const m = document.createElement("span");
+    m.className = "expect"; m.textContent = CDP.enabled ? S.cdpPending : S.cdpOff;
+    el.appendChild(m);
+  }
+})();
+document.getElementById("foot").textContent = S.foot;
+document.getElementById("status").textContent = S.querying;
+document.getElementById("ua").textContent = navigator.userAgent;
+const lang = navigator.language || "";
+document.getElementById("lang").textContent = lang + (navigator.languages ? "（" + navigator.languages.join(", ") + "）" : "");
+const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || "";
+document.getElementById("tz").textContent = tz;
+document.getElementById("scr").textContent =
+  screen.width + " × " + screen.height + " · DPR " + (window.devicePixelRatio || 1);
+document.getElementById("plat").textContent =
+  (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+function mark(id, actual, expect) {
+  if (!expect) return;
+  const el = document.getElementById(id);
+  const hit = actual && actual.toLowerCase().startsWith(expect.toLowerCase());
+  el.textContent = S.expect + expect + (hit ? " ✓" : S.mismatch);
+  if (hit) el.className = "expect ok";
+}
+mark("langExp", lang, EXPECT.language);
+mark("tzExp", tz, EXPECT.timezone);
+
+async function queryIP() {
+  const st = document.getElementById("status"), ip = document.getElementById("ip"), loc = document.getElementById("loc");
+  try {
+    const r = await fetch("http://ip-api.com/json/?fields=status,query,country,countryCode,regionName,city");
+    const d = await r.json();
+    if (d.status !== "success") throw new Error("fail");
+    ip.textContent = d.query;
+    loc.textContent = [d.country, d.regionName, d.city].filter(Boolean).join(" / ") + "（" + d.countryCode + "）";
+    st.textContent = S.done;
+    return;
+  } catch (e) { /* 换备用源 */ }
+  try {
+    const r = await fetch("https://ipinfo.io/json");
+    const d = await r.json();
+    ip.textContent = d.ip || "?";
+    loc.textContent = [d.country, d.region, d.city].filter(Boolean).join(" / ");
+    st.textContent = S.doneAlt;
+  } catch (e) {
+    ip.textContent = S.failed;
+    loc.textContent = S.failLoc;
+    loc.className = "loc fail";
+    st.textContent = S.statusFailed;
+  }
+}
+queryIP();
+</script>
+</body>
+</html>

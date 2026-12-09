@@ -1,0 +1,598 @@
+//! 环境配置存储：taps.json 原子读写、编号计数器、端口分配、代理脱敏。
+//! 与现版 store.py 逐项对齐（含 validate_tap 的全部回落规则）。
+
+use crate::health;
+use crate::paths;
+use crate::persona;
+use crate::util::{atomic_write_json, py_float, py_int, py_str, read_json, str_or, trunc, truthy};
+use serde_json::{json, Map, Value};
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+static LOCK: Mutex<()> = Mutex::new(());
+
+pub const PORT_BASE: i64 = 18081;
+pub const PORT_MAX: i64 = 18299;
+
+const PLATFORMS: [&str; 3] = ["windows", "macos", "linux"];
+const BRANDS: [&str; 4] = ["Chrome", "Edge", "Opera", "Vivaldi"];
+const DPRS: [f64; 3] = [1.0, 1.25, 1.5];
+const EXTRA_KEYS: [&str; 4] = ["id", "proxy_port", "created_at", "num"];
+
+pub fn host_platform() -> &'static str {
+    crate::paths::platform_key()
+}
+
+fn defaults() -> Map<String, Value> {
+    let mut m = Map::new();
+    let mut ins = |k: &str, v: Value| {
+        m.insert(k.to_string(), v);
+    };
+    ins("name", json!(""));
+    ins("tags", json!([]));
+    ins("group", json!(""));
+    ins("note", json!(""));
+    ins("favorite", json!(false));
+    ins("last_opened", json!(0));
+    ins("seed", json!(0));
+    ins("platform", json!("windows"));
+    ins("platform_version", json!(""));
+    ins("brand", json!("Chrome"));
+    ins("language", json!("en-US"));
+    ins("timezone", json!("America/New_York"));
+    ins("dpr", json!(1.0));
+    ins("window", json!("maximized"));
+    ins("proxy_link", json!(""));
+    ins("extra_flags", json!(""));
+    ins("noise_webgl", json!(true));
+    ins("noise_canvas", json!(true));
+    ins("noise_audio", json!(true));
+    ins("noise_clientrects", json!(true));
+    ins("noise_font", json!(true));
+    ins("disable_webgpu", json!(false));
+    ins("cpu_cores", json!(0));
+    ins("gpu_accel", json!("default"));
+    ins("dnt", json!("default"));
+    ins("webrtc_policy", json!("default"));
+    ins("lang_follow", json!(true));
+    ins("tz_follow", json!(true));
+    ins("cdp_enabled", json!(false));
+    ins("cdp_port", json!(0));
+    ins("persona", Value::Null);
+    ins("health", Value::Null);
+    m
+}
+
+/// Python `int(v or 0)`，失败回 0。
+fn int_field(v: &Value) -> i64 {
+    if truthy(v) {
+        py_int(v).unwrap_or(0)
+    } else {
+        0
+    }
+}
+
+// ------------------------------------------------------------ 原始读写
+fn load_raw() -> Vec<Value> {
+    let f = paths::store_file();
+    let file = if f.is_file() {
+        f
+    } else {
+        let legacy = paths::legacy_store_file();
+        if legacy.is_file() {
+            legacy
+        } else {
+            return Vec::new();
+        }
+    };
+    match read_json(&file) {
+        Some(Value::Array(a)) => a.into_iter().filter(|v| v.is_object()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn save_raw(taps: &[Value]) {
+    paths::ensure_dirs();
+    let v = Value::Array(taps.to_vec());
+    let _ = atomic_write_json(&paths::store_file(), &v, true);
+}
+
+// ------------------------------------------------------------ 编号计数器
+fn seq_file() -> std::path::PathBuf {
+    paths::app_home().join("tap-seq.json")
+}
+
+fn read_seq() -> i64 {
+    match read_json(&seq_file()) {
+        Some(Value::Object(m)) => int_field(m.get("seq").unwrap_or(&Value::Null)),
+        _ => 0,
+    }
+}
+
+fn write_seq(n: i64) {
+    paths::ensure_dirs();
+    let _ = atomic_write_json(&seq_file(), &json!({ "seq": n }), false);
+}
+
+fn tap_num(e: &Map<String, Value>) -> i64 {
+    int_field(e.get("num").unwrap_or(&Value::Null))
+}
+
+/// 给缺编号的存量环境按 (created_at, id) 顺序补号，计数器推到不低于
+/// 现存最大号。有补号返回 true。
+fn ensure_nums(taps: &mut [Value]) -> bool {
+    let seq = read_seq();
+    let mut nxt = seq;
+    for e in taps.iter() {
+        if let Some(o) = e.as_object() {
+            nxt = nxt.max(tap_num(o));
+        }
+    }
+    let mut idxs: Vec<usize> = taps
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.as_object().map(|o| tap_num(o) <= 0).unwrap_or(false))
+        .map(|(i, _)| i)
+        .collect();
+    idxs.sort_by(|&a, &b| {
+        let (oa, ob) = (taps[a].as_object().unwrap(), taps[b].as_object().unwrap());
+        let ca = int_field(oa.get("created_at").unwrap_or(&Value::Null));
+        let cb = int_field(ob.get("created_at").unwrap_or(&Value::Null));
+        ca.cmp(&cb).then_with(|| {
+            py_str(oa.get("id").unwrap_or(&Value::Null))
+                .cmp(&py_str(ob.get("id").unwrap_or(&Value::Null)))
+        })
+    });
+    let mut changed = false;
+    for i in idxs {
+        nxt += 1;
+        if let Some(o) = taps[i].as_object_mut() {
+            o.insert("num".into(), json!(nxt));
+        }
+        changed = true;
+    }
+    if nxt != seq {
+        write_seq(nxt);
+    }
+    changed
+}
+
+pub fn get_tap_by_num(num: i64) -> Option<Value> {
+    let _g = LOCK.lock().unwrap();
+    let mut taps = load_raw();
+    if ensure_nums(&mut taps) {
+        save_raw(&taps);
+    }
+    if num <= 0 {
+        return None;
+    }
+    taps.into_iter()
+        .find(|e| e.as_object().map(|o| tap_num(o) == num).unwrap_or(false))
+}
+
+// ------------------------------------------------------------ 端口
+fn port_free(port: i64) -> bool {
+    std::net::TcpListener::bind(("127.0.0.1", port as u16)).is_ok()
+}
+
+fn allocate_port(used: &HashSet<i64>) -> Option<i64> {
+    for port in PORT_BASE..=PORT_MAX {
+        if !used.contains(&port) && port_free(port) {
+            return Some(port);
+        }
+    }
+    None
+}
+
+// ------------------------------------------------------------ 脱敏
+/// 把代理链接脱敏成 scheme://***@host:port（vmess 显示 vmess://***，
+/// 解析失败显示 ***）。
+pub fn mask_proxy(link: &str) -> String {
+    let link = link.trim();
+    if link.is_empty() {
+        return String::new();
+    }
+    if link.starts_with("vmess://") {
+        return "vmess://***".to_string();
+    }
+    let pos = match link.find("://") {
+        Some(p) => p,
+        None => return "***".to_string(),
+    };
+    let scheme = link[..pos].to_lowercase();
+    let rest = &link[pos + 3..];
+    let auth_end = rest
+        .find(|c| c == '/' || c == '?' || c == '#')
+        .unwrap_or(rest.len());
+    let authority = &rest[..auth_end];
+    let hostport = match authority.rfind('@') {
+        Some(at) => &authority[at + 1..],
+        None => authority,
+    };
+    let (host, port_suffix): (String, String) = if hostport.starts_with('[') {
+        match hostport.find(']') {
+            Some(end) => {
+                let h = hostport[1..end].to_lowercase();
+                let tail = &hostport[end + 1..];
+                if let Some(p) = tail.strip_prefix(':') {
+                    if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) {
+                        (h, format!(":{}", p))
+                    } else if p.is_empty() {
+                        (h, String::new())
+                    } else {
+                        return "***".to_string();
+                    }
+                } else {
+                    (h, String::new())
+                }
+            }
+            None => return "***".to_string(),
+        }
+    } else if let Some(c) = hostport.rfind(':') {
+        let tail = &hostport[c + 1..];
+        if tail.is_empty() {
+            (hostport[..c].to_lowercase(), String::new())
+        } else if tail.chars().all(|ch| ch.is_ascii_digit()) {
+            (hostport[..c].to_lowercase(), format!(":{}", tail))
+        } else {
+            return "***".to_string();
+        }
+    } else {
+        (hostport.to_lowercase(), String::new())
+    };
+    if host.is_empty() {
+        format!("{}://***", scheme)
+    } else {
+        format!("{}://***@{}{}", scheme, host, port_suffix)
+    }
+}
+
+// ------------------------------------------------------------ 校验
+/// 校验并补全环境配置，返回规范化后的对象。错误为 (状态码, 文案)。
+pub fn validate_tap(data: &Map<String, Value>) -> Result<Value, (u16, String)> {
+    let mut tap = defaults();
+    let default_keys: Vec<String> = tap.keys().cloned().collect();
+    for (k, v) in data.iter() {
+        if default_keys.contains(k) || EXTRA_KEYS.contains(&k.as_str()) {
+            tap.insert(k.clone(), v.clone());
+        }
+    }
+    let err = |msg: &str| (400u16, msg.to_string());
+    let get = |m: &Map<String, Value>, k: &str| m.get(k).cloned().unwrap_or(Value::Null);
+
+    let mut num = int_field(&get(&tap, "num"));
+    if num < 0 {
+        num = 0;
+    }
+    tap.insert("num".into(), json!(num));
+
+    let mut cdp_port = int_field(&get(&tap, "cdp_port"));
+    if !(0..=65535).contains(&cdp_port) {
+        cdp_port = 0;
+    }
+    tap.insert("cdp_port".into(), json!(cdp_port));
+
+    if !data.contains_key("platform") {
+        tap.insert("platform".into(), json!(host_platform()));
+    }
+
+    let name = str_or(&get(&tap, "name"), "").trim().to_string();
+    if name.is_empty() {
+        return Err(err("环境名称不能为空"));
+    }
+    tap.insert("name".into(), json!(name));
+
+    // tags：字符串按中英文逗号切分；数组逐项转字符串；每项截 24 字、最多 8 个
+    let raw_tags = get(&tap, "tags");
+    let tag_items: Vec<String> = match &raw_tags {
+        Value::String(s) => s
+            .split(|c| c == ',' || c == '，')
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect(),
+        Value::Array(a) => a.iter().map(|t| py_str(t)).collect(),
+        Value::Object(o) => o.keys().cloned().collect(),
+        _ => Vec::new(),
+    };
+    let tags: Vec<Value> = tag_items
+        .into_iter()
+        .map(|t| json!(trunc(&t, 24)))
+        .take(8)
+        .collect();
+    tap.insert("tags".into(), Value::Array(tags));
+
+    tap.insert(
+        "group".into(),
+        json!(trunc(str_or(&get(&tap, "group"), "").trim(), 24)),
+    );
+    tap.insert(
+        "note".into(),
+        json!(trunc(str_or(&get(&tap, "note"), "").trim(), 200)),
+    );
+    tap.insert("favorite".into(), json!(truthy(&get(&tap, "favorite"))));
+    tap.insert("last_opened".into(), json!(int_field(&get(&tap, "last_opened"))));
+
+    let seed_raw = get(&tap, "seed");
+    let mut seed = if truthy(&seed_raw) {
+        match py_int(&seed_raw) {
+            Some(v) => v,
+            None => return Err(err("指纹种子必须是整数")),
+        }
+    } else {
+        0
+    };
+    if seed <= 0 {
+        seed = rand::Rng::gen_range(&mut rand::thread_rng(), 10_000_000..100_000_000);
+    }
+    tap.insert("seed".into(), json!(seed));
+
+    let platform = get(&tap, "platform");
+    match platform.as_str() {
+        Some(p) if PLATFORMS.contains(&p) => {}
+        _ => return Err(err("模拟系统只能是 windows / macos / linux")),
+    }
+    let brand = get(&tap, "brand");
+    if !matches!(brand.as_str(), Some(b) if BRANDS.contains(&b)) {
+        tap.insert("brand".into(), json!("Chrome"));
+    }
+    tap.insert(
+        "language".into(),
+        json!(str_or(&get(&tap, "language"), "en-US").trim().to_string()),
+    );
+    tap.insert(
+        "timezone".into(),
+        json!(str_or(&get(&tap, "timezone"), "UTC").trim().to_string()),
+    );
+    let dpr_raw = get(&tap, "dpr");
+    let mut dpr = if truthy(&dpr_raw) {
+        py_float(&dpr_raw).unwrap_or(1.0)
+    } else {
+        1.0
+    };
+    if !DPRS.contains(&dpr) {
+        dpr = 1.0;
+    }
+    tap.insert(
+        "dpr".into(),
+        serde_json::Number::from_f64(dpr).map(Value::Number).unwrap_or(json!(1.0)),
+    );
+    let mut window = str_or(&get(&tap, "window"), "maximized").trim().to_string();
+    if window.is_empty() {
+        window = "maximized".to_string();
+    }
+    tap.insert("window".into(), json!(window));
+    tap.insert(
+        "proxy_link".into(),
+        json!(str_or(&get(&tap, "proxy_link"), "").trim().to_string()),
+    );
+    tap.insert(
+        "extra_flags".into(),
+        json!(str_or(&get(&tap, "extra_flags"), "").trim().to_string()),
+    );
+    for k in [
+        "noise_webgl",
+        "noise_canvas",
+        "noise_audio",
+        "noise_clientrects",
+        "noise_font",
+        "disable_webgpu",
+    ] {
+        let v = truthy(&get(&tap, k));
+        tap.insert(k.into(), json!(v));
+    }
+    let mut cpu = int_field(&get(&tap, "cpu_cores"));
+    if !(0..=128).contains(&cpu) {
+        cpu = 0;
+    }
+    tap.insert("cpu_cores".into(), json!(cpu));
+    for k in ["gpu_accel", "dnt"] {
+        let v = get(&tap, k);
+        let ok = matches!(v.as_str(), Some("default") | Some("on") | Some("off"));
+        if !ok {
+            tap.insert(k.into(), json!("default"));
+        }
+    }
+    if get(&tap, "gpu_accel").as_str() == Some("off") {
+        tap.insert("gpu_accel".into(), json!("default"));
+    }
+    let wp = get(&tap, "webrtc_policy");
+    if !matches!(wp.as_str(), Some("default") | Some("public") | Some("noudp")) {
+        tap.insert("webrtc_policy".into(), json!("default"));
+    }
+    for k in ["lang_follow", "tz_follow", "cdp_enabled"] {
+        let v = truthy(&get(&tap, k));
+        tap.insert(k.into(), json!(v));
+    }
+    // persona：只认标准形状，规范化
+    let p = get(&tap, "persona");
+    if let Some(po) = p.as_object() {
+        let status = if po.get("status").and_then(|v| v.as_str()) == Some("checking") {
+            "checking"
+        } else {
+            "ready"
+        };
+        tap.insert(
+            "persona".into(),
+            json!({
+                "gpu": trunc(&str_or(po.get("gpu").unwrap_or(&Value::Null), ""), 200),
+                "mem": int_field(po.get("mem").unwrap_or(&Value::Null)),
+                "audio": trunc(&str_or(po.get("audio").unwrap_or(&Value::Null), ""), 64),
+                "cores": int_field(po.get("cores").unwrap_or(&Value::Null)),
+                "source": trunc(&str_or(po.get("source").unwrap_or(&Value::Null), ""), 24),
+                "status": status,
+                "since": int_field(po.get("since").unwrap_or(&Value::Null)),
+            }),
+        );
+    } else {
+        tap.insert("persona".into(), Value::Null);
+    }
+    // health：只认标准形状，坏数据丢弃
+    let h = get(&tap, "health");
+    if h.is_object() {
+        tap.insert("health".into(), health::normalize_record(&h));
+    } else {
+        tap.insert("health".into(), Value::Null);
+    }
+    Ok(Value::Object(tap))
+}
+
+// ------------------------------------------------------------ CRUD
+pub fn list_taps() -> Vec<Value> {
+    let _g = LOCK.lock().unwrap();
+    let mut taps = load_raw();
+    if ensure_nums(&mut taps) {
+        save_raw(&taps);
+    }
+    taps
+}
+
+pub fn get_tap(tap_id: &str) -> Option<Value> {
+    let _g = LOCK.lock().unwrap();
+    load_raw()
+        .into_iter()
+        .find(|e| e.get("id").and_then(|v| v.as_str()) == Some(tap_id))
+}
+
+pub fn create_tap(data: &Map<String, Value>) -> Result<Value, (u16, String)> {
+    let _g = LOCK.lock().unwrap();
+    let mut taps = load_raw();
+    ensure_nums(&mut taps);
+    let auto_seed = !truthy(data.get("seed").unwrap_or(&Value::Null));
+    let mut tap = validate_tap(data)?;
+    let tap_obj = tap.as_object().unwrap().clone();
+    // 指纹信号分配（与现版 create_tap 一致）
+    let persona_val: Value = if auto_seed && persona::catalog_supported(&tap_obj) {
+        let pinned = int_field(tap_obj.get("cpu_cores").unwrap_or(&Value::Null));
+        match persona::allocate(&taps, pinned) {
+            Some(alloc) => {
+                let ao = alloc.as_object().unwrap();
+                tap.as_object_mut()
+                    .unwrap()
+                    .insert("seed".into(), ao.get("seed").cloned().unwrap_or(Value::Null));
+                if int_field(tap_obj.get("cpu_cores").unwrap_or(&Value::Null)) == 0 {
+                    tap.as_object_mut().unwrap().insert(
+                        "cpu_cores".into(),
+                        ao.get("cores_override").cloned().unwrap_or(json!(0)),
+                    );
+                }
+                ao.get("persona").cloned().unwrap_or(Value::Null)
+            }
+            None => json!({
+                "status": "checking", "source": "auto",
+                "since": crate::util::now_ts(),
+            }),
+        }
+    } else {
+        json!({
+            "status": "checking",
+            "source": if auto_seed { "auto" } else { "manual" },
+            "since": crate::util::now_ts(),
+        })
+    };
+    tap.as_object_mut().unwrap().insert("persona".into(), persona_val);
+
+    let seq = read_seq() + 1;
+    write_seq(seq);
+    tap.as_object_mut().unwrap().insert("num".into(), json!(seq));
+
+    let existing: HashSet<String> = taps
+        .iter()
+        .filter_map(|e| e.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .collect();
+    let mut n = taps.len() as i64 + 1;
+    let mut tap_id = format!("tap-{:02}", n);
+    while existing.contains(&tap_id) {
+        n += 1;
+        tap_id = format!("tap-{:02}", n);
+    }
+    tap.as_object_mut().unwrap().insert("id".into(), json!(tap_id));
+    let used: HashSet<i64> = taps
+        .iter()
+        .map(|e| int_field(e.get("proxy_port").unwrap_or(&Value::Null)))
+        .collect();
+    let port = match allocate_port(&used) {
+        Some(p) => p,
+        None => return Err((500, "本地代理端口已用尽".to_string())),
+    };
+    tap.as_object_mut().unwrap().insert("proxy_port".into(), json!(port));
+    tap.as_object_mut()
+        .unwrap()
+        .insert("created_at".into(), json!(crate::util::now_ts()));
+    taps.push(tap.clone());
+    save_raw(&taps);
+    let _ = std::fs::create_dir_all(paths::taps_dir().join(&tap_id).join("profile"));
+    Ok(tap)
+}
+
+pub fn update_tap(tap_id: &str, data: &Map<String, Value>) -> Result<Value, (u16, String)> {
+    let _g = LOCK.lock().unwrap();
+    let mut taps = load_raw();
+    let idx = taps
+        .iter()
+        .position(|e| e.get("id").and_then(|v| v.as_str()) == Some(tap_id))
+        .ok_or((404u16, "环境不存在".to_string()))?;
+    let stored = taps[idx].as_object().unwrap().clone();
+    let mut merged = stored.clone();
+    for (k, v) in data.iter() {
+        merged.insert(k.clone(), v.clone());
+    }
+    merged.insert("id".into(), json!(tap_id));
+    for k in ["proxy_port", "created_at", "num"] {
+        if let Some(v) = stored.get(k) {
+            merged.insert(k.into(), v.clone());
+        } else {
+            merged.remove(k);
+        }
+    }
+    let new_tap = validate_tap(&merged)?;
+    let mut new_obj = new_tap.as_object().unwrap().clone();
+    // 影响指纹信号映射的字段一改，旧 persona 作废重排量测（本阶段只标 checking）
+    for f in ["seed", "platform", "platform_version", "cpu_cores"] {
+        if new_obj.get(f) != stored.get(f) {
+            new_obj.insert(
+                "persona".into(),
+                json!({
+                    "status": "checking", "source": "edited",
+                    "since": crate::util::now_ts(),
+                }),
+            );
+            break;
+        }
+    }
+    let out = Value::Object(new_obj);
+    taps[idx] = out.clone();
+    save_raw(&taps);
+    Ok(out)
+}
+
+pub fn delete_tap(tap_id: &str) {
+    let _g = LOCK.lock().unwrap();
+    let taps: Vec<Value> = load_raw()
+        .into_iter()
+        .filter(|e| e.get("id").and_then(|v| v.as_str()) != Some(tap_id))
+        .collect();
+    save_raw(&taps);
+}
+
+/// 量测线程专用：直接写指纹信号记录，不走 validate/变更检测（避免自触发）。
+/// rec 为 None 时写 null（与现版 set_persona(rec) 一致地原样落盘）。
+pub fn set_persona(tap_id: &str, rec: Option<Value>) {
+    let _g = LOCK.lock().unwrap();
+    let mut taps = load_raw();
+    for e in taps.iter_mut() {
+        if e.get("id").and_then(|v| v.as_str()) == Some(tap_id) {
+            e.as_object_mut()
+                .unwrap()
+                .insert("persona".into(), rec.unwrap_or(Value::Null));
+            save_raw(&taps);
+            return;
+        }
+    }
+}
+
+/// 环境档案目录（不存在则创建），与现版 store.profile_dir 一致。
+pub fn profile_dir(tap_id: &str) -> std::path::PathBuf {
+    let d = paths::taps_dir().join(tap_id).join("profile");
+    let _ = std::fs::create_dir_all(&d);
+    d
+}

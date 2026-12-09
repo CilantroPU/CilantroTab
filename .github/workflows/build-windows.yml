@@ -1,0 +1,56 @@
+name: build-windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Tauri CLI
+        shell: pwsh
+        run: npm i -g "@tauri-apps/cli@^2"
+
+      - name: Tauri build
+        working-directory: crates/ct-app
+        run: tauri build
+
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $setup = Get-ChildItem -Path target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "NSIS setup exe not found" }
+          Copy-Item $setup.FullName "artifacts/CilantroTab-v1.1.2-windows-amd64-setup.exe"
+          if (-not (Test-Path target/release/ct-app.exe)) { throw "ct-app.exe not found" }
+          New-Item -ItemType Directory -Force -Path portable | Out-Null
+          Copy-Item target/release/ct-app.exe portable/CilantroTab.exe
+          New-Item -ItemType File -Force -Path portable/portable.txt | Out-Null
+          Copy-Item -Recurse resources/web portable/web
+          Copy-Item resources/kernel.json portable/kernel.json
+          Copy-Item resources/persona_catalog.json portable/persona_catalog.json
+          Compress-Archive -Path portable/* -DestinationPath "artifacts/CilantroTab-v1.1.2-windows-amd64-portable.zip" -Force
+          Get-ChildItem artifacts
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CilantroTab-v1.1.2-windows-amd64
+          path: artifacts/*
+          if-no-files-found: error

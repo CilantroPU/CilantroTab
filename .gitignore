@@ -18,3 +18,9 @@ __pycache__/
 # 系统
 .DS_Store
 Thumbs.db
+
+# Rust 构建产物（任意层级）
+**/target/
+
+# Tauri 构建时生成的 schema（可再生，不入库）
+crates/ct-app/gen/
