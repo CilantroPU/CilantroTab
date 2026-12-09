@@ -93,25 +93,43 @@ BrowserScan — fingerprint authenticity 100%, not detected as a proxy, not flag
 <details>
 <summary><h2>🛠 Build from source</h2></summary>
 
-**Windows** (Python 3.11+ required; build.bat detects and guides installation):
+The app is written in Rust (Tauri 2). You need [Rust](https://rustup.rs/) (stable), Node.js 20, and the Tauri CLI:
 
 ```
-build\build.bat
+npm i -g @tauri-apps/cli@^2
 ```
 
-Output: `build\release\CilantroTab-portable.zip` (portable) and `build\release\CilantroTab-Setup.exe` (installer, requires Inno Setup 6).
-
-**Linux**:
+**Windows** — also needs the Visual Studio 2022 Build Tools ("Desktop development with C++" workload) and the WebView2 runtime (preinstalled on current Windows 10/11):
 
 ```
-bash build/build-linux.sh
+cd crates\ct-app
+tauri build
 ```
 
-Output: `build/release/CilantroTab-linux-portable.tar.gz`. Requires WebKitGTK at runtime (Debian/Ubuntu: `libwebkit2gtk-4.1-0`); without it the app falls back to the Tk desktop UI.
+Output: the NSIS installer and the app exe under `target\release\bundle\`. For a portable copy, place `resources\web`, `resources\kernel.json` and `resources\persona_catalog.json` next to the exe and add an empty `portable.txt`.
 
-**GitHub Actions**: macOS and Linux ARM builds can be triggered manually from the Actions tab (see `.github/workflows/build.yml`).
+**macOS** — also needs the Xcode Command Line Tools (`xcode-select --install`). Apple Silicon and Intel Macs both build natively:
 
-> Cloud-built binaries are unsigned; Windows SmartScreen may warn on first run — choose "More info → Run anyway".
+```
+cd crates/ct-app
+tauri build
+```
+
+Output: the app and a `.dmg` under `target/release/bundle/`. Apple Silicon uses the upstream arm64 fingerprint kernel, which the app downloads on first run; upstream ships no Intel (x86_64) macOS kernel.
+
+**Linux** — on Debian/Ubuntu, install the Tauri system libraries first:
+
+```
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev patchelf
+cd crates/ct-app
+tauri build
+```
+
+Add `--no-bundle` to build just the binary, then assemble a portable copy the same way as on Windows.
+
+**GitHub Actions**: the official Windows and Linux builds can also be run manually from the Actions tab (`build-windows` / `build-linux`); a manual Windows run attaches its output to the matching release.
+
+> Builds are unsigned; Windows SmartScreen may warn on first run — choose "More info → Run anyway". On macOS, open the app the first time with right-click → Open.
 
 </details>
 
@@ -120,10 +138,11 @@ Output: `build/release/CilantroTab-linux-portable.tar.gz`. Requires WebKitGTK at
 
 | Directory | Purpose |
 |---|---|
-| `app/` | Application source: entry point, the core package (environment store, proxy parsing + sing-box scheduling, kernel download, process launcher, local service) and the web UI |
+| `crates/` | Current source (Rust): the backend service and the Tauri desktop shell |
+| `app/` | Archived Python implementation (before v1.1.2), kept for reference |
 | `agent-skill/` | The agent access guide (SKILL.md) |
 | `assets/` | App icons (icon.ico / icon.png) |
-| `build/` | Build scripts for Windows / Linux / macOS, the installer script and release notes |
+| `build/` | Legacy build scripts of the archived Python version |
 | `docs/` | Documentation and assets (API docs, images) |
 | `scripts/` | Maintenance scripts (the repository-views chart generator) |
 | `tests/` | Core logic self-tests: `python tests/test_core.py` |
