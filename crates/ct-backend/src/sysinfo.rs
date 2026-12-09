@@ -1,6 +1,7 @@
 //! 机器规格与「建议同时打开」估算，与现版 sysinfo.py 逐项对齐：
 //! 字段 cores / ram_total_gb / ram_free_gb / disk_free_gb / recommended / os。
-//! 内存口径与现版同源：POSIX 用 sysconf(SC_PHYS_PAGES / SC_AVPHYS_PAGES)，
+//! 内存口径与现版同源：Linux 用 sysconf(SC_PHYS_PAGES / SC_AVPHYS_PAGES)，
+//! macOS 无 SC_AVPHYS_PAGES，可用量走 host_statistics64（free + inactive 页），
 //! Windows 用 GlobalMemoryStatusEx；推荐数按总内存算（非可用内存）。
 
 use serde_json::{json, Value};
@@ -40,7 +41,36 @@ fn read_mem() -> (u64, u64) {
         }
         (0, 0)
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    {
+        unsafe {
+            let page = libc::sysconf(libc::_SC_PAGE_SIZE);
+            let total_pages = libc::sysconf(libc::_SC_PHYS_PAGES);
+            if page > 0 && total_pages > 0 {
+                let mut stats: libc::vm_statistics64 = std::mem::zeroed();
+                let mut count = (std::mem::size_of::<libc::vm_statistics64>()
+                    / std::mem::size_of::<libc::integer_t>())
+                    as libc::mach_msg_type_number_t;
+                let kr = libc::host_statistics64(
+                    libc::mach_host_self(),
+                    libc::HOST_VM_INFO64,
+                    &mut stats as *mut libc::vm_statistics64 as *mut libc::integer_t,
+                    &mut count,
+                );
+                if kr == libc::KERN_SUCCESS {
+                    let avail_pages = stats.free_count as u64 + stats.inactive_count as u64;
+                    if avail_pages > 0 {
+                        return (
+                            (page as u64) * (total_pages as u64),
+                            (page as u64) * avail_pages,
+                        );
+                    }
+                }
+            }
+        }
+        (0, 0)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         unsafe {
             let page = libc::sysconf(libc::_SC_PAGE_SIZE);
