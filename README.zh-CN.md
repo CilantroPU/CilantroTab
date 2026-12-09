@@ -93,25 +93,43 @@ BrowserScan 检测——指纹真实度 100%，未识别为代理、未判定为
 <details>
 <summary><h2>🛠 从源码构建</h2></summary>
 
-**Windows**（需要 Python 3.11+，build.bat 会自动检测/引导安装）：
+本应用为 Rust（Tauri 2）实现。需要 [Rust](https://rustup.rs/)（stable）、Node.js 20 和 Tauri CLI：
 
 ```
-build\build.bat
+npm i -g @tauri-apps/cli@^2
 ```
 
-输出：`build\release\CilantroTab-portable.zip`（绿色版）、`build\release\CilantroTab-Setup.exe`（安装版，需 Inno Setup 6）。
-
-**Linux**：
+**Windows**——另需 Visual Studio 2022 生成工具（「使用 C++ 的桌面开发」工作负载）和 WebView2 运行时（当前 Windows 10/11 已预装）：
 
 ```
-bash build/build-linux.sh
+cd crates\ct-app
+tauri build
 ```
 
-输出：`build/release/CilantroTab-linux-portable.tar.gz`。运行依赖 WebKitGTK（Debian/Ubuntu 系装 `libwebkit2gtk-4.1-0`），缺库时退回 Tk 桌面界面。
+输出：`target\release\bundle\` 下的 NSIS 安装版与主程序。绿色版把 `resources\web`、`resources\kernel.json`、`resources\persona_catalog.json` 放到主程序旁，再加一个空的 `portable.txt` 即可。
 
-**GitHub Actions**：macOS 与 Linux ARM 可在 Actions 页手动触发自助构建（见 `.github/workflows/build.yml`）。
+**macOS**——另需 Xcode 命令行工具（`xcode-select --install`）。Apple 芯片与 Intel Mac 均在本机原生构建：
 
-> 云端构建的安装包未做代码签名，Windows 首次运行可能出现 SmartScreen 提示，选「更多信息 → 仍要运行」即可。
+```
+cd crates/ct-app
+tauri build
+```
+
+输出：`target/release/bundle/` 下的应用与 `.dmg`。Apple 芯片使用上游 arm64 指纹内核，应用首次运行时自动下载；上游不提供 Intel（x86_64）版 macOS 内核。
+
+**Linux**——Debian/Ubuntu 系先装 Tauri 系统库：
+
+```
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev patchelf
+cd crates/ct-app
+tauri build
+```
+
+加 `--no-bundle` 只出主程序，绿色版组装方式同 Windows。
+
+**GitHub Actions**：官方 Windows 与 Linux 构建也可在 Actions 页手动触发（`build-windows` / `build-linux`）；手动触发的 Windows 构建会把输出挂到对应版本的 Release。
+
+> 构建未做代码签名：Windows 首次运行可能出现 SmartScreen 提示，选「更多信息 → 仍要运行」即可；macOS 首次打开请用右键 → 打开。
 
 </details>
 
@@ -120,10 +138,11 @@ bash build/build-linux.sh
 
 | 目录 | 用途 |
 | --- | --- |
-| `app/` | 应用源码：入口、核心包（环境存储、代理链接解析 + sing-box 调度、内核下载、进程管理、本地服务）与网页界面 |
+| `crates/` | 当前源码（Rust）：后端服务与 Tauri 桌面壳 |
+| `app/` | 已归档的 Python 实现（v1.1.2 之前），留作参考 |
 | `agent-skill/` | 给 AI Agent 的接入说明书（SKILL.md） |
 | `assets/` | 应用图标（icon.ico / icon.png） |
-| `build/` | Windows / Linux / macOS 构建脚本、安装脚本与版本说明 |
+| `build/` | 已归档 Python 版的旧构建脚本 |
 | `docs/` | 文档素材（图片） |
 | `scripts/` | 维护脚本（仓库浏览量曲线图生成器） |
 | `tests/` | 核心逻辑自测：`python tests/test_core.py` |
