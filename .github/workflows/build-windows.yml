@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -54,3 +57,12 @@ jobs:
           name: CilantroTab-v1.1.2-windows-amd64
           path: artifacts/*
           if-no-files-found: error
+
+      - name: Attach to the v1.1.2 release and publish it (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v1.1.2 "artifacts/CilantroTab-v1.1.2-windows-amd64-setup.exe" "artifacts/CilantroTab-v1.1.2-windows-amd64-portable.zip" --clobber
+          gh release edit v1.1.2 --draft=false --latest
