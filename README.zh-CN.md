@@ -169,4 +169,4 @@ tauri build
   </picture>
 </a>
 
-[MIT](LICENSE)
+[GPL-3.0](LICENSE)
