@@ -171,4 +171,4 @@ Sincere thanks to their authors and maintainers!
 
 ![Visitor count](https://komarev.com/ghpvc/?username=CilantroPU&style=flat-square)
 
-[MIT](LICENSE)
+[GPL-3.0](LICENSE)
