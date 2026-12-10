@@ -2,16 +2,16 @@
 <rect width="820" height="440" fill="#ffffff"/>
 <text x="410" y="26" fill="#1f2328" font-size="16" font-weight="600" text-anchor="middle" font-family="sans-serif">Repository Views</text>
 <line x1="64" y1="384" x2="800" y2="384" stroke="#e3e8ee"/><text x="56" y="388" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">0</text>
-<line x1="64" y1="299" x2="800" y2="299" stroke="#e3e8ee"/><text x="56" y="303" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">107</text>
-<line x1="64" y1="214" x2="800" y2="214" stroke="#e3e8ee"/><text x="56" y="218" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">214</text>
-<line x1="64" y1="129" x2="800" y2="129" stroke="#e3e8ee"/><text x="56" y="133" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">321</text>
-<line x1="64" y1="44" x2="800" y2="44" stroke="#e3e8ee"/><text x="56" y="48" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">428</text>
-<path d="M64.0,384.0 L64.0,384.0 L104.9,384.0 L145.8,384.0 L186.7,384.0 L227.6,384.0 L268.4,384.0 L309.3,384.0 L350.2,384.0 L391.1,384.0 L432.0,384.0 L472.9,384.0 L513.8,384.0 L554.7,384.0 L595.6,336.3 L636.4,256.0 L677.3,190.0 L718.2,132.0 L759.1,120.9 L800.0,69.2 L800.0,384 L64.0,384 Z" fill="#1f883d" opacity="0.12"/>
-<polyline points="64.0,384.0 104.9,384.0 145.8,384.0 186.7,384.0 227.6,384.0 268.4,384.0 309.3,384.0 350.2,384.0 391.1,384.0 432.0,384.0 472.9,384.0 513.8,384.0 554.7,384.0 595.6,336.3 636.4,256.0 677.3,190.0 718.2,132.0 759.1,120.9 800.0,69.2" fill="none" stroke="#1f883d" stroke-width="2.2"/>
+<line x1="64" y1="299" x2="800" y2="299" stroke="#e3e8ee"/><text x="56" y="303" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">126</text>
+<line x1="64" y1="214" x2="800" y2="214" stroke="#e3e8ee"/><text x="56" y="218" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">253</text>
+<line x1="64" y1="129" x2="800" y2="129" stroke="#e3e8ee"/><text x="56" y="133" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">379</text>
+<line x1="64" y1="44" x2="800" y2="44" stroke="#e3e8ee"/><text x="56" y="48" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">505</text>
+<path d="M64.0,384.0 L64.0,384.0 L102.7,384.0 L141.5,384.0 L180.2,384.0 L218.9,384.0 L257.7,384.0 L296.4,384.0 L335.2,384.0 L373.9,384.0 L412.6,384.0 L451.4,384.0 L490.1,384.0 L528.8,384.0 L567.6,343.6 L606.3,275.7 L645.1,219.9 L683.8,170.8 L722.5,161.3 L761.3,117.6 L800.0,69.2 L800.0,384 L64.0,384 Z" fill="#1f883d" opacity="0.12"/>
+<polyline points="64.0,384.0 102.7,384.0 141.5,384.0 180.2,384.0 218.9,384.0 257.7,384.0 296.4,384.0 335.2,384.0 373.9,384.0 412.6,384.0 451.4,384.0 490.1,384.0 528.8,384.0 567.6,343.6 606.3,275.7 645.1,219.9 683.8,170.8 722.5,161.3 761.3,117.6 800.0,69.2" fill="none" stroke="#1f883d" stroke-width="2.2"/>
 <text x="64" y="406" fill="#59636e" font-size="11" text-anchor="middle" font-family="sans-serif">11/2026</text>
-<text x="555" y="406" fill="#59636e" font-size="11" text-anchor="middle" font-family="sans-serif">12/2026</text>
+<text x="529" y="406" fill="#59636e" font-size="11" text-anchor="middle" font-family="sans-serif">12/2026</text>
 <line x1="64" y1="44" x2="64" y2="384" stroke="#d1d9e0"/>
 <line x1="64" y1="384" x2="800" y2="384" stroke="#d1d9e0"/>
 <text x="16" y="214.0" fill="#59636e" font-size="11" font-family="sans-serif" transform="rotate(-90 16 214.0)" text-anchor="middle">Total views</text>
-<text x="800" y="428" fill="#1f883d" font-size="11" font-family="sans-serif" text-anchor="end">total 396 · today 65</text>
+<text x="800" y="428" fill="#1f883d" font-size="11" font-family="sans-serif" text-anchor="end">total 468 · today 72</text>
 </svg>
