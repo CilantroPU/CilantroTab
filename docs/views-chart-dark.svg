@@ -2,16 +2,16 @@
 <rect width="820" height="440" fill="#0d1117"/>
 <text x="410" y="26" fill="#e6edf3" font-size="16" font-weight="600" text-anchor="middle" font-family="sans-serif">Repository Views</text>
 <line x1="64" y1="384" x2="800" y2="384" stroke="#21262d"/><text x="56" y="388" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">0</text>
-<line x1="64" y1="299" x2="800" y2="299" stroke="#21262d"/><text x="56" y="303" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">169</text>
-<line x1="64" y1="214" x2="800" y2="214" stroke="#21262d"/><text x="56" y="218" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">339</text>
-<line x1="64" y1="129" x2="800" y2="129" stroke="#21262d"/><text x="56" y="133" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">508</text>
-<line x1="64" y1="44" x2="800" y2="44" stroke="#21262d"/><text x="56" y="48" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">677</text>
-<path d="M64.0,384.0 L64.0,384.0 L94.7,384.0 L125.3,384.0 L156.0,384.0 L186.7,384.0 L217.3,384.0 L248.0,384.0 L278.7,384.0 L309.3,384.0 L340.0,384.0 L370.7,384.0 L401.3,384.0 L432.0,384.0 L462.7,353.9 L493.3,303.2 L524.0,261.5 L554.7,224.8 L585.3,217.8 L616.0,185.2 L646.7,149.0 L677.3,112.9 L708.0,97.8 L738.7,78.2 L769.3,76.7 L800.0,69.2 L800.0,384 L64.0,384 Z" fill="#2fd67c" opacity="0.12"/>
-<polyline points="64.0,384.0 94.7,384.0 125.3,384.0 156.0,384.0 186.7,384.0 217.3,384.0 248.0,384.0 278.7,384.0 309.3,384.0 340.0,384.0 370.7,384.0 401.3,384.0 432.0,384.0 462.7,353.9 493.3,303.2 524.0,261.5 554.7,224.8 585.3,217.8 616.0,185.2 646.7,149.0 677.3,112.9 708.0,97.8 738.7,78.2 769.3,76.7 800.0,69.2" fill="none" stroke="#2fd67c" stroke-width="2.2"/>
+<line x1="64" y1="299" x2="800" y2="299" stroke="#21262d"/><text x="56" y="303" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">175</text>
+<line x1="64" y1="214" x2="800" y2="214" stroke="#21262d"/><text x="56" y="218" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">350</text>
+<line x1="64" y1="129" x2="800" y2="129" stroke="#21262d"/><text x="56" y="133" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">525</text>
+<line x1="64" y1="44" x2="800" y2="44" stroke="#21262d"/><text x="56" y="48" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">700</text>
+<path d="M64.0,384.0 L64.0,384.0 L92.3,384.0 L120.6,384.0 L148.9,384.0 L177.2,384.0 L205.5,384.0 L233.8,384.0 L262.2,384.0 L290.5,384.0 L318.8,384.0 L347.1,384.0 L375.4,384.0 L403.7,384.0 L432.0,354.9 L460.3,305.8 L488.6,265.5 L516.9,230.0 L545.2,223.2 L573.5,191.6 L601.8,156.6 L630.2,121.7 L658.5,107.1 L686.8,88.1 L715.1,86.7 L743.4,79.4 L771.7,78.9 L800.0,69.2 L800.0,384 L64.0,384 Z" fill="#2fd67c" opacity="0.12"/>
+<polyline points="64.0,384.0 92.3,384.0 120.6,384.0 148.9,384.0 177.2,384.0 205.5,384.0 233.8,384.0 262.2,384.0 290.5,384.0 318.8,384.0 347.1,384.0 375.4,384.0 403.7,384.0 432.0,354.9 460.3,305.8 488.6,265.5 516.9,230.0 545.2,223.2 573.5,191.6 601.8,156.6 630.2,121.7 658.5,107.1 686.8,88.1 715.1,86.7 743.4,79.4 771.7,78.9 800.0,69.2" fill="none" stroke="#2fd67c" stroke-width="2.2"/>
 <text x="64" y="406" fill="#8b949e" font-size="11" text-anchor="middle" font-family="sans-serif">11/2026</text>
-<text x="432" y="406" fill="#8b949e" font-size="11" text-anchor="middle" font-family="sans-serif">12/2026</text>
+<text x="404" y="406" fill="#8b949e" font-size="11" text-anchor="middle" font-family="sans-serif">12/2026</text>
 <line x1="64" y1="44" x2="64" y2="384" stroke="#30363d"/>
 <line x1="64" y1="384" x2="800" y2="384" stroke="#30363d"/>
 <text x="16" y="214.0" fill="#8b949e" font-size="11" font-family="sans-serif" transform="rotate(-90 16 214.0)" text-anchor="middle">Total views</text>
-<text x="800" y="428" fill="#2fd67c" font-size="11" font-family="sans-serif" text-anchor="end">total 627 · today 15</text>
+<text x="800" y="428" fill="#2fd67c" font-size="11" font-family="sans-serif" text-anchor="end">total 648 · today 20</text>
 </svg>
