@@ -2,16 +2,16 @@
 <rect width="820" height="440" fill="#ffffff"/>
 <text x="410" y="26" fill="#1f2328" font-size="16" font-weight="600" text-anchor="middle" font-family="sans-serif">Repository Views</text>
 <line x1="64" y1="384" x2="800" y2="384" stroke="#e3e8ee"/><text x="56" y="388" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">0</text>
-<line x1="64" y1="299" x2="800" y2="299" stroke="#e3e8ee"/><text x="56" y="303" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">181</text>
-<line x1="64" y1="214" x2="800" y2="214" stroke="#e3e8ee"/><text x="56" y="218" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">362</text>
-<line x1="64" y1="129" x2="800" y2="129" stroke="#e3e8ee"/><text x="56" y="133" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">544</text>
-<line x1="64" y1="44" x2="800" y2="44" stroke="#e3e8ee"/><text x="56" y="48" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">725</text>
-<path d="M64.0,384.0 L64.0,384.0 L91.3,384.0 L118.5,384.0 L145.8,384.0 L173.0,384.0 L200.3,384.0 L227.6,384.0 L254.8,384.0 L282.1,384.0 L309.3,384.0 L336.6,384.0 L363.9,384.0 L391.1,384.0 L418.4,355.8 L445.6,308.5 L472.9,269.5 L500.1,235.3 L527.4,228.7 L554.7,198.2 L581.9,164.4 L609.2,130.6 L636.4,116.6 L663.7,98.3 L691.0,96.9 L718.2,89.8 L745.5,89.4 L772.7,80.0 L800.0,69.2 L800.0,384 L64.0,384 Z" fill="#1f883d" opacity="0.12"/>
-<polyline points="64.0,384.0 91.3,384.0 118.5,384.0 145.8,384.0 173.0,384.0 200.3,384.0 227.6,384.0 254.8,384.0 282.1,384.0 309.3,384.0 336.6,384.0 363.9,384.0 391.1,384.0 418.4,355.8 445.6,308.5 472.9,269.5 500.1,235.3 527.4,228.7 554.7,198.2 581.9,164.4 609.2,130.6 636.4,116.6 663.7,98.3 691.0,96.9 718.2,89.8 745.5,89.4 772.7,80.0 800.0,69.2" fill="none" stroke="#1f883d" stroke-width="2.2"/>
+<line x1="64" y1="299" x2="800" y2="299" stroke="#e3e8ee"/><text x="56" y="303" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">183</text>
+<line x1="64" y1="214" x2="800" y2="214" stroke="#e3e8ee"/><text x="56" y="218" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">366</text>
+<line x1="64" y1="129" x2="800" y2="129" stroke="#e3e8ee"/><text x="56" y="133" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">549</text>
+<line x1="64" y1="44" x2="800" y2="44" stroke="#e3e8ee"/><text x="56" y="48" fill="#59636e" font-size="11" text-anchor="end" font-family="sans-serif">732</text>
+<path d="M64.0,384.0 L64.0,384.0 L90.3,384.0 L116.6,384.0 L142.9,384.0 L169.1,384.0 L195.4,384.0 L221.7,384.0 L248.0,384.0 L274.3,384.0 L300.6,384.0 L326.9,384.0 L353.1,384.0 L379.4,384.0 L405.7,356.1 L432.0,309.2 L458.3,270.7 L484.6,236.8 L510.9,230.3 L537.1,200.1 L563.4,166.7 L589.7,133.3 L616.0,119.3 L642.3,101.2 L668.6,99.8 L694.9,92.9 L721.1,92.4 L747.4,83.1 L773.7,72.4 L800.0,69.2 L800.0,384 L64.0,384 Z" fill="#1f883d" opacity="0.12"/>
+<polyline points="64.0,384.0 90.3,384.0 116.6,384.0 142.9,384.0 169.1,384.0 195.4,384.0 221.7,384.0 248.0,384.0 274.3,384.0 300.6,384.0 326.9,384.0 353.1,384.0 379.4,384.0 405.7,356.1 432.0,309.2 458.3,270.7 484.6,236.8 510.9,230.3 537.1,200.1 563.4,166.7 589.7,133.3 616.0,119.3 642.3,101.2 668.6,99.8 694.9,92.9 721.1,92.4 747.4,83.1 773.7,72.4 800.0,69.2" fill="none" stroke="#1f883d" stroke-width="2.2"/>
 <text x="64" y="406" fill="#59636e" font-size="11" text-anchor="middle" font-family="sans-serif">11/2026</text>
-<text x="391" y="406" fill="#59636e" font-size="11" text-anchor="middle" font-family="sans-serif">12/2026</text>
+<text x="379" y="406" fill="#59636e" font-size="11" text-anchor="middle" font-family="sans-serif">12/2026</text>
 <line x1="64" y1="44" x2="64" y2="384" stroke="#d1d9e0"/>
 <line x1="64" y1="384" x2="800" y2="384" stroke="#d1d9e0"/>
 <text x="16" y="214.0" fill="#59636e" font-size="11" font-family="sans-serif" transform="rotate(-90 16 214.0)" text-anchor="middle">Total views</text>
-<text x="800" y="428" fill="#1f883d" font-size="11" font-family="sans-serif" text-anchor="end">total 671 · today 23</text>
+<text x="800" y="428" fill="#1f883d" font-size="11" font-family="sans-serif" text-anchor="end">total 678 · today 7</text>
 </svg>
