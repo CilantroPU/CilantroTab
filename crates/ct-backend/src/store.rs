@@ -51,6 +51,8 @@ fn defaults() -> Map<String, Value> {
     ins("noise_font", json!(true));
     ins("disable_webgpu", json!(false));
     ins("cpu_cores", json!(0));
+    // GPU 规则档：存量环境无此字段，默认 148 保持原硬件身份；新建环境记 150
+    ins("gpu_rule", json!(148));
     ins("gpu_accel", json!("default"));
     ins("dnt", json!("default"));
     ins("webrtc_policy", json!("default"));
@@ -61,6 +63,78 @@ fn defaults() -> Map<String, Value> {
     ins("persona", Value::Null);
     ins("health", Value::Null);
     m
+}
+
+/// 环境的 GPU 规则档：只有明确记 150 才走 150 规则，其余（含存量无字段）一律 148。
+pub fn gpu_rule(tap: &Map<String, Value>) -> i64 {
+    if int_field(tap.get("gpu_rule").unwrap_or(&Value::Null)) == 150 {
+        150
+    } else {
+        148
+    }
+}
+
+/// 品牌与 UA 版本参数（启动/量测/健康检查三路共用）。
+/// 门控：已装内核不是 150.x 时只带品牌本身、不带 gpu-rule/brand-version，
+/// 老实报 148（UA 报 150 而引擎 148 会被特性检测识破）。
+/// 已装 150 时：老环境 gpu-rule=148 保硬件身份、UA 随内核升 150
+/// （真人硬件不变升级浏览器）；新环境 gpu-rule=150。
+/// Chrome 带构建号 150.0.7871.186；Edge 带真实 Edge 版本 150.0.4078.48
+/// （补丁语义：--fingerprint-brand=edge 时 brand-version 即 Edg/ 后缀与
+/// Client Hints 的 Edge 版本）；Opera/Vivaldi 补丁无默认版本表、
+/// 无可核实的对应真实版本，只带品牌不带版本。
+pub fn brand_version_args(tap: &Map<String, Value>) -> Vec<String> {
+    brand_version_args_for(tap, crate::kernel::installed_is_150())
+}
+
+pub fn brand_version_args_for(tap: &Map<String, Value>, kernel_is_150: bool) -> Vec<String> {
+    let brand = tap.get("brand").and_then(|v| v.as_str()).unwrap_or("");
+    if !kernel_is_150 {
+        if brand.is_empty() {
+            return Vec::new();
+        }
+        return vec![format!("--fingerprint-brand={}", brand)];
+    }
+    let mut args = vec![format!("--fingerprint-gpu-rule={}", gpu_rule(tap))];
+    if brand.is_empty() || brand.eq_ignore_ascii_case("chrome") {
+        args.push("--fingerprint-brand=Chrome".to_string());
+        args.push("--fingerprint-brand-version=150.0.7871.186".to_string());
+    } else if brand.eq_ignore_ascii_case("edge") {
+        args.push("--fingerprint-brand=Edge".to_string());
+        args.push("--fingerprint-brand-version=150.0.4078.48".to_string());
+    } else {
+        args.push(format!("--fingerprint-brand={}", brand));
+    }
+    args
+}
+
+/// 内核进程的区域环境变量：Intl API 的默认区域取 ICU 默认值，
+/// 跟随系统区域而非 --lang / intl.app_locale（台架实测：系统 zh-CN 时
+/// --lang=en-GB 下 Intl 仍报 zh-CN，注入 LANG/LC_ALL 后跟随环境语言）。
+/// 启动、量测、健康检查三条拉起内核的路径统一注入。
+pub fn locale_env(tap: &Map<String, Value>) -> Vec<(String, String)> {
+    let lang = tap
+        .get("language")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if lang.is_empty() {
+        return Vec::new();
+    }
+    // en-GB -> en_GB.UTF-8；已是下划线/带编码的原样归一
+    let base = lang.split('.').next().unwrap_or(lang).replace('-', "_");
+    let posix = format!("{}.UTF-8", base);
+    let short = base.split('_').next().unwrap_or(&base);
+    let language = if short == base {
+        base.clone()
+    } else {
+        format!("{}:{}", base, short)
+    };
+    vec![
+        ("LANG".to_string(), posix.clone()),
+        ("LC_ALL".to_string(), posix),
+        ("LANGUAGE".to_string(), language),
+    ]
 }
 
 /// Python `int(v or 0)`，失败回 0。
@@ -380,6 +454,8 @@ pub fn validate_tap(data: &Map<String, Value>) -> Result<Value, (u16, String)> {
         let v = truthy(&get(&tap, k));
         tap.insert(k.into(), json!(v));
     }
+    let rule = gpu_rule(&tap);
+    tap.insert("gpu_rule".into(), json!(rule));
     let mut cpu = int_field(&get(&tap, "cpu_cores"));
     if !(0..=128).contains(&cpu) {
         cpu = 0;
@@ -459,6 +535,10 @@ pub fn create_tap(data: &Map<String, Value>) -> Result<Value, (u16, String)> {
     ensure_nums(&mut taps);
     let auto_seed = !truthy(data.get("seed").unwrap_or(&Value::Null));
     let mut tap = validate_tap(data)?;
+    // 新建环境走 150 规则；调用方显式带 gpu_rule 时尊重其值（导入环境带 148）
+    if !data.contains_key("gpu_rule") {
+        tap.as_object_mut().unwrap().insert("gpu_rule".into(), json!(150));
+    }
     let tap_obj = tap.as_object().unwrap().clone();
     // 指纹信号分配（与现版 create_tap 一致）
     let persona_val: Value = if auto_seed && persona::catalog_supported(&tap_obj) {
@@ -491,20 +571,35 @@ pub fn create_tap(data: &Map<String, Value>) -> Result<Value, (u16, String)> {
     };
     tap.as_object_mut().unwrap().insert("persona".into(), persona_val);
 
-    let seq = read_seq() + 1;
-    write_seq(seq);
-    tap.as_object_mut().unwrap().insert("num".into(), json!(seq));
-
+    // 编号只增不复用：id 与 num 共用同一序列，初值取
+    // max(计数器, 现存 id 数字, 现存 num)，删掉的编号永不回填，
+    // 否则新环境会命中旧档案目录、带回旧标签页/Cookie（隔离被打破）。
+    // 残留的无主目录（旧版删除未清）也跳过，绝不继承。
     let existing: HashSet<String> = taps
         .iter()
         .filter_map(|e| e.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
         .collect();
-    let mut n = taps.len() as i64 + 1;
-    let mut tap_id = format!("tap-{:02}", n);
-    while existing.contains(&tap_id) {
-        n += 1;
-        tap_id = format!("tap-{:02}", n);
+    let mut n = read_seq();
+    for e in taps.iter() {
+        if let Some(o) = e.as_object() {
+            n = n.max(tap_num(o));
+            if let Some(id) = o.get("id").and_then(|v| v.as_str()) {
+                if let Some(m) = tap_id_num(id) {
+                    n = n.max(m);
+                }
+            }
+        }
     }
+    loop {
+        n += 1;
+        let cand = format!("tap-{:02}", n);
+        if !existing.contains(&cand) && !paths::taps_dir().join(&cand).exists() {
+            break;
+        }
+    }
+    write_seq(n);
+    tap.as_object_mut().unwrap().insert("num".into(), json!(n));
+    let tap_id = format!("tap-{:02}", n);
     tap.as_object_mut().unwrap().insert("id".into(), json!(tap_id));
     let used: HashSet<i64> = taps
         .iter()
@@ -565,6 +660,39 @@ pub fn update_tap(tap_id: &str, data: &Map<String, Value>) -> Result<Value, (u16
     Ok(out)
 }
 
+/// 环境 id 白名单：tap-<正整数>。删目录前必验，防路径穿越。
+fn tap_id_num(tap_id: &str) -> Option<i64> {
+    let rest = tap_id.strip_prefix("tap-")?;
+    if rest.is_empty() || !rest.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    match rest.parse::<i64>() {
+        Ok(n) if n > 0 => Some(n),
+        _ => None,
+    }
+}
+
+/// 删除环境档案目录整目录。目录不存在视为已删净；失败记日志返回
+/// false，残留成为无主目录，由启动清理重试，绝不静默假装删净。
+fn remove_tap_dir(tap_id: &str) -> bool {
+    if tap_id_num(tap_id).is_none() {
+        paths::slog(&format!("delete_tap: refuse bad id {tap_id:?}"));
+        return false;
+    }
+    let dir = paths::taps_dir().join(tap_id);
+    match std::fs::remove_dir_all(&dir) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        Err(e) => {
+            paths::slog(&format!(
+                "delete_tap: remove {} failed: {e} (startup cleanup will retry)",
+                dir.display()
+            ));
+            false
+        }
+    }
+}
+
 pub fn delete_tap(tap_id: &str) {
     let _g = LOCK.lock().unwrap();
     let taps: Vec<Value> = load_raw()
@@ -572,6 +700,39 @@ pub fn delete_tap(tap_id: &str) {
         .filter(|e| e.get("id").and_then(|v| v.as_str()) != Some(tap_id))
         .collect();
     save_raw(&taps);
+    // 记录删掉的同时删档案目录（调用方已先 stop 该环境）。
+    // 删失败（文件占用等）不回滚记录：残留目录无主，启动清理重试；
+    // 且新编号只增不复用，不会再被新环境命中。
+    remove_tap_dir(tap_id);
+}
+
+/// 启动清理无主档案目录：taps_dir 下 tap-* 目录若 id 不在现存环境
+/// 记录中，删除。仅在 prepare() 调用——此时本进程尚无环境在跑。
+/// 清理失败只记日志，不阻断启动。返回删掉的目录数。
+pub fn cleanup_orphan_tap_dirs() -> usize {
+    let _g = LOCK.lock().unwrap();
+    let alive: HashSet<String> = load_raw()
+        .iter()
+        .filter_map(|e| e.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .collect();
+    let mut removed = 0;
+    let entries = match std::fs::read_dir(paths::taps_dir()) {
+        Ok(rd) => rd,
+        Err(_) => return 0,
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if tap_id_num(&name).is_none() || alive.contains(&name) {
+            continue;
+        }
+        if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) && remove_tap_dir(&name) {
+            removed += 1;
+        }
+    }
+    if removed > 0 {
+        paths::slog(&format!("startup: removed {removed} orphan tap dir(s)"));
+    }
+    removed
 }
 
 /// 量测线程专用：直接写指纹信号记录，不走 validate/变更检测（避免自触发）。
@@ -595,4 +756,154 @@ pub fn profile_dir(tap_id: &str) -> std::path::PathBuf {
     let d = paths::taps_dir().join(tap_id).join("profile");
     let _ = std::fs::create_dir_all(&d);
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // CILANTROTAB_HOME 是进程级环境变量，用它的测试须串行。
+    static HOME_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn gpu_rule_defaults() {
+        let _home_guard = HOME_LOCK.lock().unwrap();
+        // 存量环境无字段 -> 148；明确 150 -> 150；杂值 -> 148
+        assert_eq!(gpu_rule(&Map::new()), 148);
+        let mut m = Map::new();
+        m.insert("gpu_rule".into(), json!(150));
+        assert_eq!(gpu_rule(&m), 150);
+        m.insert("gpu_rule".into(), json!("150"));
+        assert_eq!(gpu_rule(&m), 150);
+        m.insert("gpu_rule".into(), json!(999));
+        assert_eq!(gpu_rule(&m), 148);
+
+        let home = std::env::temp_dir().join(format!("ct-test-{}", std::process::id()));
+        std::env::set_var("CILANTROTAB_HOME", &home);
+        // 新建环境默认 150
+        let mut data = Map::new();
+        data.insert("name".into(), json!("new-env"));
+        let tap = create_tap(&data).unwrap();
+        assert_eq!(tap.get("gpu_rule"), Some(&json!(150)));
+        // 显式带 148（导入路径）尊重其值
+        let mut data2 = Map::new();
+        data2.insert("name".into(), json!("imported-env"));
+        data2.insert("gpu_rule".into(), json!(148));
+        let tap2 = create_tap(&data2).unwrap();
+        assert_eq!(tap2.get("gpu_rule"), Some(&json!(148)));
+        // 存量环境编辑保存后落 148
+        let id = tap2.get("id").unwrap().as_str().unwrap().to_string();
+        let mut edit = Map::new();
+        edit.insert("note".into(), json!("x"));
+        let updated = update_tap(&id, &edit).unwrap();
+        assert_eq!(updated.get("gpu_rule"), Some(&json!(148)));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn brand_version_args_gated_by_installed_kernel() {
+        let mut m = Map::new();
+        m.insert("gpu_rule".into(), json!(148));
+        m.insert("brand".into(), json!("Chrome"));
+        // 148 内核：不带 gpu-rule/brand-version，只带品牌，老实报 148
+        assert_eq!(
+            brand_version_args_for(&m, false),
+            vec!["--fingerprint-brand=Chrome".to_string()]
+        );
+        assert!(brand_version_args_for(&Map::new(), false).is_empty());
+        // 150 内核 + 老环境：GPU 148 档保硬件身份，UA 升 150
+        let args = brand_version_args_for(&m, true);
+        assert!(args.iter().any(|a| a == "--fingerprint-gpu-rule=148"));
+        assert!(args
+            .iter()
+            .any(|a| a == "--fingerprint-brand-version=150.0.7871.186"));
+        // 150 内核 + 新环境：GPU 150 档
+        m.insert("gpu_rule".into(), json!(150));
+        assert!(brand_version_args_for(&m, true)
+            .iter()
+            .any(|a| a == "--fingerprint-gpu-rule=150"));
+        // Edge 带真实 Edge 版本；Opera 只带品牌
+        m.insert("brand".into(), json!("Edge"));
+        let args = brand_version_args_for(&m, true);
+        assert!(args.iter().any(|a| a == "--fingerprint-brand=Edge"));
+        assert!(args
+            .iter()
+            .any(|a| a == "--fingerprint-brand-version=150.0.4078.48"));
+        m.insert("brand".into(), json!("Opera"));
+        let args = brand_version_args_for(&m, true);
+        assert!(args.iter().any(|a| a == "--fingerprint-brand=Opera"));
+        assert!(!args.iter().any(|a| a.starts_with("--fingerprint-brand-version")));
+    }
+
+    #[test]
+    fn delete_removes_profile_and_id_not_reused() {
+        let _home_guard = HOME_LOCK.lock().unwrap();
+        let home = std::env::temp_dir().join(format!("ct-test-del-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::env::set_var("CILANTROTAB_HOME", &home);
+
+        let mk = |name: &str| {
+            let mut d = Map::new();
+            d.insert("name".into(), json!(name));
+            create_tap(&d).unwrap()
+        };
+        let a = mk("a");
+        let a_id = a.get("id").unwrap().as_str().unwrap().to_string();
+        // 模拟旧环境档案内容（标签页/Cookie 落盘处）
+        let marker = paths::taps_dir().join(&a_id).join("profile").join("Cookies");
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(&marker, b"old").unwrap();
+
+        delete_tap(&a_id);
+        assert!(!paths::taps_dir().join(&a_id).exists(), "档案目录应随删除清掉");
+        assert!(get_tap(&a_id).is_none());
+
+        // 删后新建：编号不复用，档案为空
+        let b = mk("b");
+        let b_id = b.get("id").unwrap().as_str().unwrap().to_string();
+        assert_ne!(b_id, a_id);
+        assert!(tap_id_num(&b_id).unwrap() > tap_id_num(&a_id).unwrap());
+        let b_profile = paths::taps_dir().join(&b_id).join("profile");
+        assert!(!b_profile.join("Cookies").exists());
+
+        // 无主目录启动清理：现存环境目录保留，无主/非法名不动活的
+        let orphan = paths::taps_dir().join("tap-999").join("profile");
+        std::fs::create_dir_all(&orphan).unwrap();
+        std::fs::write(orphan.join("Cookies"), b"x").unwrap();
+        let stray = paths::taps_dir().join("not-a-tap");
+        std::fs::create_dir_all(&stray).unwrap();
+        assert_eq!(cleanup_orphan_tap_dirs(), 1);
+        assert!(!paths::taps_dir().join("tap-999").exists());
+        assert!(paths::taps_dir().join(&b_id).exists(), "现存环境目录不能误删");
+        assert!(stray.exists(), "非 tap-* 目录不归清理管");
+
+        // 路径穿越 id 拒绝删目录
+        assert!(!remove_tap_dir("../tap-01"));
+        assert!(!remove_tap_dir("tap-"));
+        assert!(!remove_tap_dir("tap-0"));
+        assert!(paths::taps_dir().join(&b_id).exists());
+
+        // 存量 id 不撞：计数器落后于现存最大 id 时新号在其后
+        write_seq(1);
+        let c = mk("c");
+        let c_id = c.get("id").unwrap().as_str().unwrap().to_string();
+        assert!(tap_id_num(&c_id).unwrap() > tap_id_num(&b_id).unwrap());
+
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn locale_env_follows_language() {
+        assert!(locale_env(&Map::new()).is_empty());
+        let mut m = Map::new();
+        m.insert("language".into(), json!("en-GB"));
+        let env = locale_env(&m);
+        assert!(env.contains(&("LANG".to_string(), "en_GB.UTF-8".to_string())));
+        assert!(env.contains(&("LC_ALL".to_string(), "en_GB.UTF-8".to_string())));
+        assert!(env.contains(&("LANGUAGE".to_string(), "en_GB:en".to_string())));
+        m.insert("language".into(), json!("de"));
+        let env = locale_env(&m);
+        assert!(env.contains(&("LANG".to_string(), "de.UTF-8".to_string())));
+        assert!(env.contains(&("LANGUAGE".to_string(), "de".to_string())));
+    }
 }
