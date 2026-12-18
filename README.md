@@ -108,14 +108,16 @@ tauri build
 
 Output: the NSIS installer and the app exe under `target\release\bundle\`. For a portable copy, place `resources\web`, `resources\kernel.json` and `resources\persona_catalog.json` next to the exe and add an empty `portable.txt`.
 
-**macOS** — also needs the Xcode Command Line Tools (`xcode-select --install`). Apple Silicon and Intel Macs both build natively:
+~~**macOS** — also needs the Xcode Command Line Tools (`xcode-select --install`). Apple Silicon and Intel Macs both build natively:~~
 
 ```
 cd crates/ct-app
 tauri build
 ```
 
-Output: the app and a `.dmg` under `target/release/bundle/`. Apple Silicon uses the upstream arm64 fingerprint kernel, which the app downloads on first run; upstream ships no Intel (x86_64) macOS kernel.
+~~Output: the app and a `.dmg` under `target/release/bundle/`. Apple Silicon uses the upstream arm64 fingerprint kernel, which the app downloads on first run; upstream ships no Intel (x86_64) macOS kernel.~~
+
+macOS build (no longer maintained; will move to a dedicated branch supporting Apple Silicon and Intel).
 
 **Linux** — on Debian/Ubuntu, install the Tauri system libraries first:
 
@@ -129,7 +131,7 @@ Add `--no-bundle` to build just the binary, then assemble a portable copy the sa
 
 **GitHub Actions**: the official Windows and Linux builds can also be run manually from the Actions tab (`build-windows` / `build-linux`); a manual Windows run attaches its output to the matching release.
 
-> Builds are unsigned; Windows SmartScreen may warn on first run — choose "More info → Run anyway". On macOS, open the app the first time with right-click → Open.
+> Builds are unsigned; Windows SmartScreen may warn on first run — choose "More info → Run anyway". ~~On macOS, open the app the first time with right-click → Open.~~
 
 </details>
 
