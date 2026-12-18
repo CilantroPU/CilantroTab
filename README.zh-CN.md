@@ -108,14 +108,16 @@ tauri build
 
 输出：`target\release\bundle\` 下的 NSIS 安装版与主程序。绿色版把 `resources\web`、`resources\kernel.json`、`resources\persona_catalog.json` 放到主程序旁，再加一个空的 `portable.txt` 即可。
 
-**macOS**——另需 Xcode 命令行工具（`xcode-select --install`）。Apple 芯片与 Intel Mac 均在本机原生构建：
+~~**macOS**——另需 Xcode 命令行工具（`xcode-select --install`）。Apple 芯片与 Intel Mac 均在本机原生构建：~~
 
 ```
 cd crates/ct-app
 tauri build
 ```
 
-输出：`target/release/bundle/` 下的应用与 `.dmg`。Apple 芯片使用上游 arm64 指纹内核，应用首次运行时自动下载；上游不提供 Intel（x86_64）版 macOS 内核。
+~~输出：`target/release/bundle/` 下的应用与 `.dmg`。Apple 芯片使用上游 arm64 指纹内核，应用首次运行时自动下载；上游不提供 Intel（x86_64）版 macOS 内核。~~
+
+macOS 编译已停止维护，后续将转移到独立分支，支持 M 芯片与 Intel 芯片。
 
 **Linux**——Debian/Ubuntu 系先装 Tauri 系统库：
 
@@ -129,7 +131,7 @@ tauri build
 
 **GitHub Actions**：官方 Windows 与 Linux 构建也可在 Actions 页手动触发（`build-windows` / `build-linux`）；手动触发的 Windows 构建会把输出挂到对应版本的 Release。
 
-> 构建未做代码签名：Windows 首次运行可能出现 SmartScreen 提示，选「更多信息 → 仍要运行」即可；macOS 首次打开请用右键 → 打开。
+> 构建未做代码签名：Windows 首次运行可能出现 SmartScreen 提示，选「更多信息 → 仍要运行」即可；~~macOS 首次打开请用右键 → 打开。~~
 
 </details>
 
