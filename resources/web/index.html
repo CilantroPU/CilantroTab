@@ -49,10 +49,11 @@
     <section id="kernelBox" class="kernel-banner hidden">
       <div class="kb-text">
         <strong data-i18n="installKernel"></strong>
+        <div id="kernelVerLine" class="muted small"></div>
       </div>
       <div class="kb-actions">
         <button id="btnDownload" class="primary" data-i18n="download"></button>
-        <label class="ghost-btn"><span data-i18n="importZip"></span><input id="importFile" type="file" accept=".zip,.dmg,.xz" hidden></label>
+        <label class="ghost-btn"><span data-i18n="importZip"></span><input id="importFile" type="file" accept=".zip,.dmg,.xz,.gz,.tgz,.txz" hidden></label>
       </div>
       <div id="dlWrap" class="hidden">
         <div class="progress"><div id="dlBar"></div></div>
@@ -64,6 +65,7 @@
     <section id="sbBox" class="kernel-banner hidden">
       <div class="kb-text">
         <strong data-i18n="installSingbox"></strong>
+        <div id="sbVerLine" class="muted small"></div>
       </div>
       <div class="kb-actions">
         <button id="btnSbDownload" class="primary" data-i18n="download"></button>

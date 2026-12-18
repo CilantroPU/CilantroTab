@@ -24,6 +24,8 @@ const selected = new Set();   // 批量打开：勾选的环境 id
 let batchOpening = false;
 let kernelTimer = null;
 let kernelInfo = { version: "", size: 0, sources: [] };
+let kernelBoxOpen = false;
+let sbBoxOpen = false;
 let sysRec = 0;   // 系统建议同时打开上限（0 = 还不知道）
 
 /* ---------------- 主题（右下角圆形按钮，太阳/月亮） ---------------- */
@@ -119,16 +121,20 @@ document.addEventListener("keydown", (e) => {
 async function refreshKernel() {
   const st = await api("/api/kernel/status");
   const pill = $("#kernelPill");
-  pill.textContent = st.installed ? t("kernelInstalled", { v: st.version }) : t("kernelMissing");
+  pill.textContent = st.installed ? t("kernelInstalled") : t("kernelMissing");
   pill.className = "pill " + (st.installed ? "ok" : "warn");
   const sb = $("#singboxPill");
-  sb.textContent = st.singbox ? t("sbReady", { v: st.singbox_version || "" }).replace("  ", " ") : t("sbMissing");
+  sb.textContent = st.singbox ? t("sbReady") : t("sbMissing");
+  const kv = $("#kernelVerLine");
+  if (kv) kv.textContent = st.installed ? t("curVer", { v: st.installed_version || st.version || "" }) + (st.version && st.installed_version && st.version !== st.installed_version ? " · " + t("availVer", { v: st.version }) : "") : t("notInstalledVer") + (st.version ? " · " + t("availVer", { v: st.version }) : "");
+  const sv = $("#sbVerLine");
+  if (sv) sv.textContent = st.singbox ? t("curVer", { v: st.singbox_version || "" }) : t("notInstalledVer");
   sb.className = "pill " + (st.singbox ? "ok" : "warn");
   const busy = ["downloading", "verifying", "extracting"].includes(st.status);
   kernelInfo = { version: st.version, size: st.size, sources: st.sources };
-  $("#kernelBox").classList.toggle("hidden", st.installed && !busy);
+  $("#kernelBox").classList.toggle("hidden", st.installed && !busy && !kernelBoxOpen);
   $("#btnDownload").disabled = busy;
-  if (!st.installed || busy) {
+  if (!st.installed || busy || kernelBoxOpen) {
     const wrap = $("#dlWrap"), bar = $("#dlBar"), txt = $("#dlText"), err = $("#kernelErr");
     if (st.status === "downloading" || st.status === "verifying" || st.status === "extracting") {
       wrap.classList.remove("hidden");
@@ -150,6 +156,10 @@ async function refreshKernel() {
   }
 }
 
+$("#kernelPill").addEventListener("click", () => {
+  kernelBoxOpen = !kernelBoxOpen;
+  refreshKernel();
+});
 $("#btnDownload").addEventListener("click", async () => {
   const ok = await showConfirm({
     title: t("kernelDlTitle"),
@@ -183,7 +193,7 @@ let sbTimer = null;
 async function refreshSingbox() {
   let st;
   try { st = await api("/api/singbox/status"); } catch (e) { return; }
-  $("#sbBox").classList.toggle("hidden", st.installed && !st.busy);
+  $("#sbBox").classList.toggle("hidden", st.installed && !st.busy && !sbBoxOpen);
   const wrap = $("#sbDlWrap"), bar = $("#sbBar"), txt = $("#sbDlText"), err = $("#sbErr");
   const busyPhases = ["checking", "downloading", "verifying"];
   if (busyPhases.includes(st.phase) || st.phase === "done") {
@@ -207,6 +217,10 @@ async function refreshSingbox() {
   else if (sbTimer) { clearInterval(sbTimer); sbTimer = null; if (st.phase === "done") { toast(t("sbDone", { v: st.version })); refreshKernel(); } }
 }
 
+$("#singboxPill").addEventListener("click", () => {
+  sbBoxOpen = !sbBoxOpen;
+  refreshSingbox();
+});
 $("#btnSbDownload").addEventListener("click", async () => {
   const ok = await showConfirm({
     title: t("sbDlTitle"),
@@ -244,6 +258,9 @@ const RESTORE_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none"
    __ctShowTitlebar 显示；按钮点击时才现取桥接（桥接晚到也能用）。 */
 let _tbWired = false;
 function setupTitlebar() {
+  if (navigator.platform && navigator.platform.indexOf("Mac") === 0) {
+    document.body.classList.add("mac");
+  }
   $("#titlebar").classList.remove("hidden");
   if (_tbWired) return;
   _tbWired = true;

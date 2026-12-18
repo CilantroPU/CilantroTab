@@ -179,6 +179,7 @@ button { font: inherit; cursor: pointer; }
   font-size: 12px; padding: 5px 10px; border-radius: 999px;
   border: 1px solid var(--line); color: var(--muted); background: var(--panel2);
 }
+#kernelPill, #singboxPill { cursor: pointer; }
 .pill.ok { color: var(--green); border-color: rgba(53,195,116,.45); }
 .pill.warn { color: #e0a63f; border-color: rgba(224,166,63,.45); }
 .update-box { display: flex; flex-direction: column; gap: 6px; }
@@ -606,3 +607,12 @@ label select:disabled, label input:disabled, .fld select:disabled, .fld input:di
 .seg-row select { grid-area: sel; }
 .noise-box { display: flex; flex-direction: column; }
 .noise-box .chk { flex: 1; align-items: center; margin: 0; }
+
+/* macOS：原生红绿灯在左上，隐藏自绘窗口按钮；窗口圆角由系统裁剪，
+   页面框架不再自带圆角（否则四角露黑） */
+body.mac::before { border-radius: 0; box-shadow: none; }
+body.mac .tb-btns { display: none; }
+/* Overlay 下网页标题栏顶到窗口上沿，高 42px。品牌行高 24px，
+   padding-top 9px 使其中心落在 21px，即标题栏垂直中点；
+   红绿灯在左上，品牌横向不重叠。 */
+body.mac #titlebar { padding-left: 84px; flex: 0 0 42px; padding-top: 9px; align-items: start; }
