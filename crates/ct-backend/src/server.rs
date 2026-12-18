@@ -929,6 +929,7 @@ fn updates_view(st: &AppState) -> Value {
 }
 
 fn start_update_check(st: &Arc<AppState>) {
+    kernel::manager().refresh_remote_manifest();
     use std::sync::atomic::Ordering;
     if st.check_alive.load(Ordering::SeqCst) {
         return;
@@ -1154,6 +1155,25 @@ fn parse_multipart_content(
     let tail = format!("\r\n--{}", boundary);
     let end = find_subslice(rest, tail.as_bytes()).unwrap_or(rest.len());
     Ok(rest[..end].to_vec())
+}
+
+/// 从 multipart 头里取上传文件名（内核导入靠它解析版本号与包类型）。
+fn parse_multipart_filename(body: &Bytes) -> String {
+    let head_end = find_subslice(body, b"\r\n\r\n").unwrap_or(body.len().min(4096));
+    let head = String::from_utf8_lossy(&body[..head_end]).to_string();
+    if let Some(i) = head.find("filename=\"") {
+        let rest = &head[i + "filename=\"".len()..];
+        if let Some(j) = rest.find('"') {
+            let name = &rest[..j];
+            // 只取 basename，防路径穿越
+            return name
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(name)
+                .to_string();
+        }
+    }
+    String::new()
 }
 
 fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
@@ -1550,7 +1570,8 @@ async fn dispatch(
             match parse_multipart_content(&body, &headers) {
                 Ok(data) => match write_temp_upload(&data, ".zip") {
                     Ok(tmp) => {
-                        let r = kernel::manager().import_zip(&tmp);
+                        let fname = parse_multipart_filename(&body);
+                        let r = kernel::manager().import_any(&tmp, &fname);
                         let _ = std::fs::remove_file(&tmp);
                         match r {
                             Ok(exe) => ok(json!({
@@ -1905,7 +1926,7 @@ pub fn build_router(st: Arc<AppState>) -> Router {
     Router::new()
         .route("/", any(dispatch))
         .route("/{*path}", any(dispatch))
-        .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
         .layer(middleware::from_fn(gate))
         .with_state(st)
 }

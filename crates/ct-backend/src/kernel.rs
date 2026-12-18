@@ -13,6 +13,116 @@ pub fn load_builtin_manifest() -> Value {
     read_json(&paths::resource_dir().join("kernel.json")).unwrap_or(json!({}))
 }
 
+/// 清单合法性：有 version/sources，且带 platforms 或顶层 file/size/sha256 齐全。
+pub fn validate_manifest(m: &Value) -> bool {
+    if !m.is_object() {
+        return false;
+    }
+    let has_platforms = truthy(m.get("platforms").unwrap_or(&Value::Null));
+    let flat_ok = ["file", "size", "sha256"]
+        .iter()
+        .all(|k| truthy(m.get(k).unwrap_or(&Value::Null)));
+    truthy(m.get("version").unwrap_or(&Value::Null))
+        && truthy(m.get("sources").unwrap_or(&Value::Null))
+        && (has_platforms || flat_ok)
+}
+
+/// 远程内核清单：公开仓 main 上的 resources/kernel.json。
+/// 内核单独发版时只更新该文件，客户端下次启动/检查即拿到新清单；
+/// 拉取失败或清单不合法时用内置清单兜底。
+pub const REMOTE_MANIFEST_URL: &str =
+    "https://raw.githubusercontent.com/CilantroPU/CilantroTab/main/resources/kernel.json";
+
+pub fn fetch_remote_manifest() -> Option<Value> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .ok()?;
+    let resp = client
+        .get(REMOTE_MANIFEST_URL)
+        .header("User-Agent", "CilantroTab")
+        .send()
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let m: Value = serde_json::from_str(&resp.text().ok()?).ok()?;
+    if validate_manifest(&m) {
+        Some(m)
+    } else {
+        None
+    }
+}
+
+fn ver_tuple(v: &str) -> Vec<i64> {
+    v.split(|c: char| !c.is_ascii_digit())
+        .filter(|x| !x.is_empty())
+        .map(|x| x.parse().unwrap_or(0))
+        .collect()
+}
+
+// ------------------------------------------------------------ 已安装内核记录
+// 已安装内核与生效清单解耦：手动导入任意版本、远程清单先于内核到达时，
+// 启动/量测/体检都按实际装好的那份走。记录在数据目录 kernel-installed.json。
+
+fn installed_record_file() -> std::path::PathBuf {
+    paths::app_home().join("kernel-installed.json")
+}
+
+pub fn installed_record() -> Option<Value> {
+    let m = read_json(&installed_record_file())?;
+    let exe = str_or(m.get("exe").unwrap_or(&Value::Null), "");
+    if !exe.is_empty() && std::path::Path::new(&exe).is_file() {
+        Some(m)
+    } else {
+        None
+    }
+}
+
+fn write_installed_record(version: &str, exe: &std::path::Path, source: &str) {
+    let rec = json!({
+        "version": version,
+        "exe": exe.to_string_lossy().to_string(),
+        "source": source,
+    });
+    let _ = std::fs::write(
+        installed_record_file(),
+        serde_json::to_string(&rec).unwrap_or_default(),
+    );
+}
+
+/// 实际已安装的内核 exe：先看安装记录，再回退生效/内置清单目录（旧版兼容）。
+pub fn installed_exe() -> Option<std::path::PathBuf> {
+    if let Some(rec) = installed_record() {
+        return Some(std::path::PathBuf::from(str_or(
+            rec.get("exe").unwrap_or(&Value::Null),
+            "",
+        )));
+    }
+    chrome_exe(&active_manifest()).or_else(|| chrome_exe(&load_builtin_manifest()))
+}
+
+/// 实际已安装的内核版本；没装返回空串。手动导入且文件名无版本号时为 "manual"。
+pub fn installed_version() -> String {
+    if let Some(rec) = installed_record() {
+        return str_or(rec.get("version").unwrap_or(&Value::Null), "");
+    }
+    let m = active_manifest();
+    if chrome_exe(&m).is_some() {
+        return str_or(m.get("version").unwrap_or(&Value::Null), "");
+    }
+    let b = load_builtin_manifest();
+    if chrome_exe(&b).is_some() {
+        return str_or(b.get("version").unwrap_or(&Value::Null), "");
+    }
+    String::new()
+}
+
+/// 已装内核是否为 150.x（决定是否带 150 专属启动参数）。
+pub fn installed_is_150() -> bool {
+    installed_version().starts_with("150.")
+}
+
 /// 当前平台的内核条目：清单带 platforms 时取分平台条目（补 version），
 /// 否则顶层即条目。
 pub fn platform_entry(manifest: &Value) -> Value {
@@ -37,15 +147,8 @@ pub fn platform_entry(manifest: &Value) -> Value {
 pub fn active_manifest() -> Value {
     let f = paths::app_home().join("kernel-remote.json");
     if f.is_file() {
-        if let Some(m @ Value::Object(_)) = read_json(&f) {
-            let has_platforms = truthy(m.get("platforms").unwrap_or(&Value::Null));
-            let flat_ok = ["file", "size", "sha256"]
-                .iter()
-                .all(|k| truthy(m.get(k).unwrap_or(&Value::Null)));
-            if truthy(m.get("version").unwrap_or(&Value::Null))
-                && truthy(m.get("sources").unwrap_or(&Value::Null))
-                && (has_platforms || flat_ok)
-            {
+        if let Some(m) = read_json(&f) {
+            if validate_manifest(&m) {
                 return m;
             }
         }
@@ -126,11 +229,9 @@ pub fn chrome_exe(manifest: &Value) -> Option<std::path::PathBuf> {
     None
 }
 
-/// 用内置清单定位 exe（量测/体检/抓 Cookie 用——现版这些路径调用
-/// kernel.chrome_exe() 时默认参数即内置清单，与启动器用生效清单不同，照录）。
+/// 量测/体检/抓 Cookie 用：与启动器一致，按实际已安装内核定位。
 pub fn chrome_exe_builtin() -> Option<std::path::PathBuf> {
-    let m = load_builtin_manifest();
-    chrome_exe(&m)
+    installed_exe()
 }
 
 // ------------------------------------------------------------ 下载/安装管理
@@ -162,12 +263,14 @@ pub fn manager() -> Arc<KernelMgr> {
         st.insert("error".into(), json!(""));
         st.insert("speed".into(), json!(0));
         st.insert("note".into(), json!(""));
-        Arc::new(KernelMgr {
+        let mgr = Arc::new(KernelMgr {
             builtin,
             manifest: RwLock::new(manifest),
             state: Arc::new(Mutex::new(st)),
             thread_alive: std::sync::atomic::AtomicBool::new(false),
-        })
+        });
+        mgr.refresh_remote_manifest();
+        mgr
     })
     .clone()
 }
@@ -175,6 +278,30 @@ pub fn manager() -> Arc<KernelMgr> {
 impl KernelMgr {
     pub fn active(&self) -> Value {
         self.manifest.read().unwrap().clone()
+    }
+
+    /// 后台拉远程清单：合法且版本不低于内置才采用并持久化；
+    /// 与内置一致时清掉旧的远程清单缓存。失败静默，继续用现有清单。
+    pub fn refresh_remote_manifest(self: &Arc<Self>) {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let remote = match fetch_remote_manifest() {
+                Some(m) => m,
+                None => return,
+            };
+            let rv = str_or(remote.get("version").unwrap_or(&Value::Null), "");
+            let bv = str_or(me.builtin.get("version").unwrap_or(&Value::Null), "");
+            if ver_tuple(&rv) < ver_tuple(&bv) {
+                return;
+            }
+            if remote == me.builtin {
+                let _ = std::fs::remove_file(paths::app_home().join("kernel-remote.json"));
+            } else {
+                let text = serde_json::to_string(&remote).unwrap_or_default();
+                let _ = std::fs::write(paths::app_home().join("kernel-remote.json"), text);
+            }
+            *me.manifest.write().unwrap() = remote;
+        });
     }
 
     fn set_state(&self, patch: &[(&str, Value)]) {
@@ -189,7 +316,7 @@ impl KernelMgr {
         let manifest = self.active();
         let entry = platform_entry(&manifest);
         let size = py_int_or0(entry.get("size").unwrap_or(&Value::Null));
-        let exe = chrome_exe(&manifest);
+        let exe = installed_exe();
         let source_names: Vec<Value> = all_sources(&manifest)
             .iter()
             .map(|s| json!(s.get("name").map(|v| str_or(v, "")).unwrap_or_default()))
@@ -206,6 +333,7 @@ impl KernelMgr {
             "version".into(),
             manifest.get("version").cloned().unwrap_or(Value::Null),
         );
+        out.insert("installed_version".into(), json!(installed_version()));
         out.insert("size".into(), json!(size));
         out.insert("sources".into(), Value::Array(source_names));
         out.insert(
@@ -324,23 +452,91 @@ impl KernelMgr {
         ]);
     }
 
-    /// 手动导入（先验大小、再验 SHA256），返回安装后的 exe 路径。
-    pub fn import_zip(&self, pkg_path: &std::path::Path) -> Result<std::path::PathBuf, String> {
-        let m = self.active();
-        let entry = platform_entry(&m);
-        let size = py_int_or0(entry.get("size").unwrap_or(&Value::Null));
-        let actual = std::fs::metadata(pkg_path).map(|x| x.len() as i64).unwrap_or(-1);
-        if actual != size {
-            return Err("文件大小与内置清单不一致，可能选错了包".to_string());
+    /// 手动导入：用户自选文件直接替换已安装内核，不对清单校验大小/哈希，
+    /// 版本号从文件名解析（解析不到记 "manual"，150 参数门控按非 150 处理）。
+    pub fn import_any(
+        &self,
+        pkg_path: &std::path::Path,
+        filename: &str,
+    ) -> Result<std::path::PathBuf, String> {
+        let version = parse_version_from_name(filename).unwrap_or_else(|| "manual".to_string());
+        let exe_name = match paths::platform_key() {
+            "windows" => "chrome.exe",
+            "macos" => "Chromium",
+            _ => "chrome",
+        };
+        let m = json!({
+            "name": "fingerprint-chromium",
+            "version": version,
+            "file": filename,
+            "exe_name": exe_name,
+            "kind": sniff_kind(pkg_path, filename),
+        });
+        self.set_state(&[("status", json!("extracting")), ("error", json!(""))]);
+        match install_pkg(pkg_path, &m, self) {
+            Ok(exe) => {
+                self.set_state(&[("status", json!("done"))]);
+                Ok(exe)
+            }
+            Err(e) => {
+                self.set_state(&[("status", json!("error")), ("error", json!(e.clone()))]);
+                Err(e)
+            }
         }
-        self.set_state(&[("status", json!("verifying"))]);
-        let want_sha = str_or(entry.get("sha256").unwrap_or(&Value::Null), "");
-        if crate::util::sha256_of(pkg_path) != want_sha {
-            return Err("SHA256 校验不通过，文件可能已损坏或被篡改".to_string());
+    }
+
+}
+
+/// 从文件名解析四段版本号（如 fingerprint-chromium-150.0.7871.186-x86_64.zip）。
+pub fn parse_version_from_name(name: &str) -> Option<String> {
+    let bytes = name.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            let mut dots = 0;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+                if bytes[i] == b'.' {
+                    dots += 1;
+                }
+                i += 1;
+            }
+            let cand = name[start..i].trim_end_matches('.');
+            if dots >= 3 && cand.split('.').count() == 4 {
+                return Some(cand.to_string());
+            }
+        } else {
+            i += 1;
         }
-        let exe = install_pkg(pkg_path, &m, self)?;
-        self.set_state(&[("status", json!("done")), ("received", json!(size))]);
-        Ok(exe)
+    }
+    None
+}
+
+/// 按文件头魔数（优先）与扩展名判定内核包类型。
+fn sniff_kind(pkg: &std::path::Path, filename: &str) -> &'static str {
+    use std::io::Read;
+    let mut head = [0u8; 6];
+    if let Ok(mut f) = std::fs::File::open(pkg) {
+        let _ = f.read_exact(&mut head);
+    }
+    if head[..2] == [0x50, 0x4b] {
+        return "zip";
+    }
+    if head == [0xfd, b'7', b'z', b'X', b'Z', 0x00] {
+        return "tar.xz";
+    }
+    if head[..2] == [0x1f, 0x8b] {
+        return "tar.gz";
+    }
+    let name = filename.to_lowercase();
+    if name.ends_with(".dmg") {
+        "dmg"
+    } else if name.ends_with(".tar.xz") || name.ends_with(".txz") {
+        "tar.xz"
+    } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+        "tar.gz"
+    } else {
+        "zip"
     }
 }
 
@@ -355,7 +551,17 @@ fn finish_install(
     exe_name: &str,
 ) -> Result<std::path::PathBuf, String> {
     let dest = version_dir(m);
-    let found = find_exe_recursive(tmp, exe_name);
+    let mut found = find_exe_recursive(tmp, exe_name);
+    if found.is_none() {
+        for cand in ["chrome.exe", "chrome", "Chromium"] {
+            if cand != exe_name {
+                found = find_exe_recursive(tmp, cand);
+                if found.is_some() {
+                    break;
+                }
+            }
+        }
+    }
     let exe = match found {
         Some(e) => e,
         None => {
@@ -373,6 +579,13 @@ fn finish_install(
         let _ = std::fs::set_permissions(&real_exe, std::fs::Permissions::from_mode(0o755));
     }
     let _ = std::fs::write(dest.join(".installed"), real_exe.to_string_lossy().as_bytes());
+    let version = str_or(m.get("version").unwrap_or(&Value::Null), "");
+    let source = if version == "manual" || m.get("sources").is_none() {
+        "manual"
+    } else {
+        "download"
+    };
+    write_installed_record(&version, &real_exe, source);
     Ok(real_exe)
 }
 
@@ -591,29 +804,50 @@ fn install_pkg(
     install_zip_pkg(pkg, m, mgr)
 }
 
-/// 当前生效的 sing-box 版本；没装返回空串（与 updates.current_singbox_version 一致）。
+/// 当前生效的 sing-box 版本：实测运行二进制解析（按路径+大小+修改时间缓存），
+/// 探测失败才回退版本标记文件/内置版本；没装返回空串。
 pub fn current_singbox_version() -> String {
-    let exe_name = if cfg!(target_os = "windows") {
-        "sing-box.exe"
-    } else {
-        "sing-box"
+    let bin = match paths::singbox_bin() {
+        Some(b) => b,
+        None => return String::new(),
     };
-    let override_bin = paths::app_home().join("bin").join(exe_name);
-    if override_bin.is_file() {
-        for fname in ["singbox-version.json", "singbox-update.json"] {
-            if let Some(Value::Object(m)) = read_json(&paths::app_home().join(fname)) {
-                let v = str_or(m.get("version").unwrap_or(&Value::Null), "");
-                if !v.is_empty() {
-                    return v;
-                }
+    static CACHE: std::sync::OnceLock<Mutex<Option<(String, String)>>> =
+        std::sync::OnceLock::new();
+    let meta = std::fs::metadata(&bin).ok();
+    let key = format!(
+        "{}|{}|{}",
+        bin.to_string_lossy(),
+        meta.as_ref().map(|m| m.len()).unwrap_or(0),
+        meta.as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    );
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(g) = cache.lock() {
+        if let Some((k, v)) = g.as_ref() {
+            if *k == key && !v.is_empty() {
+                return v.clone();
             }
         }
-        return String::new();
     }
-    if paths::singbox_bin().is_some() {
-        return BUNDLED_SINGBOX_VERSION.to_string();
+    let probed = crate::singboxmgr::detect_version(&bin);
+    if !probed.is_empty() {
+        if let Ok(mut g) = cache.lock() {
+            *g = Some((key, probed.clone()));
+        }
+        return probed;
     }
-    String::new()
+    for fname in ["singbox-version.json", "singbox-update.json"] {
+        if let Some(Value::Object(m)) = read_json(&paths::app_home().join(fname)) {
+            let v = str_or(m.get("version").unwrap_or(&Value::Null), "");
+            if !v.is_empty() {
+                return v;
+            }
+        }
+    }
+    BUNDLED_SINGBOX_VERSION.to_string()
 }
 
 /// GET /api/kernel/status 的 data：下载状态机初值 + 安装状态 + singbox_version。
@@ -621,7 +855,7 @@ pub fn status() -> Value {
     let manifest = active_manifest();
     let entry = platform_entry(&manifest);
     let size = py_int_or0(entry.get("size").unwrap_or(&Value::Null));
-    let exe = chrome_exe(&manifest);
+    let exe = installed_exe();
     let source_names: Vec<Value> = all_sources(&manifest)
         .iter()
         .map(|s| {
@@ -642,9 +876,41 @@ pub fn status() -> Value {
         "installed": exe.is_some(),
         "exe": exe.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
         "version": manifest.get("version").cloned().unwrap_or(Value::Null),
+        "installed_version": installed_version(),
         "size": size,
         "sources": source_names,
         "singbox": paths::singbox_bin().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
         "singbox_version": current_singbox_version(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_version_from_filenames() {
+        assert_eq!(
+            parse_version_from_name("fingerprint-chromium-150.0.7871.186-x86_64.zip").as_deref(),
+            Some("150.0.7871.186")
+        );
+        assert_eq!(
+            parse_version_from_name("ungoogled-chromium_148.0.7778.215-1.1_windows_x64.zip")
+                .as_deref(),
+            Some("148.0.7778.215")
+        );
+        assert_eq!(parse_version_from_name("kernel.zip"), None);
+        assert_eq!(parse_version_from_name("chrome-150.zip"), None);
+    }
+
+    #[test]
+    fn validate_manifest_shapes() {
+        assert!(validate_manifest(&json!({
+            "version": "148.0.7778.215",
+            "sources": [{"name": "x", "url": "https://example.com/{file}"}],
+            "platforms": {"linux": {"file": "a.tar.xz"}}
+        })));
+        assert!(!validate_manifest(&json!({"version": "1"})));
+        assert!(!validate_manifest(&json!({})));
+    }
 }
