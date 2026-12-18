@@ -549,10 +549,10 @@ function renderTaps() {
   const running = taps.filter(e => e.running).length;
   const rt = $("#runText");
   if (running && sysRec && running > sysRec) {
-    rt.textContent = t("overLimit", { n: running, m: sysRec });
+    rt.textContent = " · " + t("overLimit", { n: running, m: sysRec });
     rt.className = "over";
   } else {
-    rt.textContent = running ? t("runningN", { n: running }) : "";
+    rt.textContent = running ? " · " + t("runningN", { n: running }) : "";
     rt.className = "muted";
   }
   for (const id of [...selected]) if (!taps.some(e => e.id === id)) selected.delete(id);
