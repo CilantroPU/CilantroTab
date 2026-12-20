@@ -50,6 +50,7 @@ jobs:
           cp -r resources/web portable/web
           cp resources/kernel.json portable/kernel.json
           cp resources/persona_catalog.json portable/persona_catalog.json
+          cp resources/persona_catalog_150.json portable/persona_catalog_150.json
           mkdir -p artifacts
           tar -czf "artifacts/CilantroTab-v1.1.4-linux-amd64.tar.gz" -C portable .
           ls -la artifacts

@@ -52,6 +52,7 @@ jobs:
           Copy-Item -Recurse resources/web portable/web
           Copy-Item resources/kernel.json portable/kernel.json
           Copy-Item resources/persona_catalog.json portable/persona_catalog.json
+          Copy-Item resources/persona_catalog_150.json portable/persona_catalog_150.json
           Compress-Archive -Path portable/* -DestinationPath "artifacts/CilantroTab-v1.1.4-windows-amd64-portable.zip" -Force
           Get-ChildItem artifacts
 

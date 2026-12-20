@@ -21,6 +21,7 @@
     "resources": {
       "../../resources/kernel.json": "kernel.json",
       "../../resources/persona_catalog.json": "persona_catalog.json",
+      "../../resources/persona_catalog_150.json": "persona_catalog_150.json",
       "../../resources/web": "web"
     },
     "targets": "all",
