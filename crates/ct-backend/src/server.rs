@@ -863,12 +863,10 @@ fn updates_view(st: &AppState) -> Value {
     let ch = cand.get("chromium").cloned().unwrap_or(Value::Null);
     let sb = cand.get("singbox").cloned().unwrap_or(Value::Null);
     let ap = cand.get("app").cloned().unwrap_or(Value::Null);
-    let ch_cur = kernel::manager()
-        .active()
-        .get("version")
-        .cloned()
-        .unwrap_or(Value::Null);
-    let ch_cur_s = str_or(&ch_cur, "");
+    // 当前版本以实际已安装为准，不用清单版本：清单翻到新版后，
+    // 已装旧版的用户要能收到提示（清单版本 == 候选版本会把提示吞掉）。
+    let ch_cur_s = kernel::installed_version();
+    let ch_cur = json!(ch_cur_s);
     let ch_installed = truthy(
         kernel::manager()
             .status()
@@ -892,9 +890,12 @@ fn updates_view(st: &AppState) -> Value {
             "latest": ch_latest,
             "installed": ch_installed,
             "known_bad": ch.is_object()
-                && updates::chromium_known_bad(&str_or(
-                    ch.get("version").unwrap_or(&Value::Null), "")),
+                && updates::chromium_known_bad(
+                    &str_or(ch.get("version").unwrap_or(&Value::Null), ""),
+                    &str_or(ch.get("origin").unwrap_or(&Value::Null), "")),
+            // 手动导入且版本未知（manual）时不提示：无法判断候选是否更新。
             "available": ch.is_object() && ch_installed
+                && !ch_cur_s.is_empty() && ch_cur_s != "manual"
                 && updates::is_newer(
                     &str_or(ch.get("version").unwrap_or(&Value::Null), ""), &ch_cur_s),
         },
@@ -939,14 +940,13 @@ fn start_update_check(st: &Arc<AppState>) {
     let me = st.clone();
     std::thread::spawn(move || {
         if let Some(info) = updates::latest_chromium() {
-            let cur = str_or(
-                kernel::manager()
-                    .active()
-                    .get("version")
-                    .unwrap_or(&Value::Null),
-                "",
-            );
-            if updates::is_newer(&str_or(info.get("version").unwrap_or(&Value::Null), ""), &cur) {
+            // 与实际已安装版本比（清单已翻新版时仍要提示已装旧版的用户）；
+            // 手动导入版本未知时不提示。
+            let cur = kernel::installed_version();
+            if !cur.is_empty()
+                && cur != "manual"
+                && updates::is_newer(&str_or(info.get("version").unwrap_or(&Value::Null), ""), &cur)
+            {
                 me.candidates
                     .lock()
                     .unwrap()

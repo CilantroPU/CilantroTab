@@ -123,22 +123,27 @@ pub fn installed_is_150() -> bool {
     installed_version().starts_with("150.")
 }
 
-/// 当前平台的内核条目：清单带 platforms 时取分平台条目（补 version），
-/// 否则顶层即条目。
+/// 当前平台的内核条目：清单带 platforms 时取分平台条目（补 version）；
+/// 带 platforms 但缺本平台条目（或条目无 file）时返回空对象，表示本平台
+/// 无可用内核——绝不回退顶层条目（顶层是 Windows 包，其他平台拿了也用不了）。
+/// 不带 platforms 的扁平清单（手动导入、旧候选清单）顶层即条目，原样返回。
 pub fn platform_entry(manifest: &Value) -> Value {
     let key = paths::platform_key();
-    if let Some(entry) = manifest
-        .get("platforms")
-        .and_then(|p| p.get(key))
-        .filter(|e| e.is_object() && truthy(e.get("file").unwrap_or(&Value::Null)))
-    {
-        let mut merged = entry.as_object().unwrap().clone();
-        if !merged.contains_key("version") {
-            if let Some(v) = manifest.get("version") {
-                merged.insert("version".into(), v.clone());
+    let platforms = manifest.get("platforms").unwrap_or(&Value::Null);
+    if platforms.is_object() && truthy(platforms) {
+        if let Some(entry) = platforms
+            .get(key)
+            .filter(|e| e.is_object() && truthy(e.get("file").unwrap_or(&Value::Null)))
+        {
+            let mut merged = entry.as_object().unwrap().clone();
+            if !merged.contains_key("version") {
+                if let Some(v) = manifest.get("version") {
+                    merged.insert("version".into(), v.clone());
+                }
             }
+            return Value::Object(merged);
         }
-        return Value::Object(merged);
+        return json!({});
     }
     manifest.clone()
 }
@@ -220,6 +225,9 @@ pub fn chrome_exe(manifest: &Value) -> Option<std::path::PathBuf> {
     }
     if d.is_dir() {
         let entry = platform_entry(manifest);
+        if entry.as_object().map(|o| o.is_empty()).unwrap_or(false) {
+            return None; // 清单无本平台条目，不按其他平台的 exe 名乱找
+        }
         let exe_name = entry
             .get("exe_name")
             .and_then(|v| v.as_str())
@@ -329,9 +337,10 @@ impl KernelMgr {
                 .map(|p| p.to_string_lossy().to_string())
                 .unwrap_or_default()),
         );
+        // 可用版本按本平台条目显示；缺本平台条目时为 null，不拿其他平台的充数。
         out.insert(
             "version".into(),
-            manifest.get("version").cloned().unwrap_or(Value::Null),
+            entry.get("version").cloned().unwrap_or(Value::Null),
         );
         out.insert("installed_version".into(), json!(installed_version()));
         out.insert("size".into(), json!(size));
@@ -365,6 +374,14 @@ impl KernelMgr {
         let entry = platform_entry(m);
         let total = py_int_or0(entry.get("size").unwrap_or(&Value::Null));
         let file = str_or(entry.get("file").unwrap_or(&Value::Null), "");
+        if file.is_empty() {
+            // 清单没有本平台条目：明确报错，不拿其他平台的包下载。
+            self.set_state(&[
+                ("status", json!("error")),
+                ("error", json!("当前平台暂无可用内核")),
+            ]);
+            return;
+        }
         let dl_dir = paths::kernels_dir().join("downloads");
         let _ = std::fs::create_dir_all(&dl_dir);
         let part = dl_dir.join(format!("{}.part", file));
@@ -875,7 +892,8 @@ pub fn status() -> Value {
         "note": "",
         "installed": exe.is_some(),
         "exe": exe.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
-        "version": manifest.get("version").cloned().unwrap_or(Value::Null),
+        // 可用版本按本平台条目显示；缺本平台条目时为 null。
+        "version": entry.get("version").cloned().unwrap_or(Value::Null),
         "installed_version": installed_version(),
         "size": size,
         "sources": source_names,
@@ -912,5 +930,31 @@ mod tests {
         })));
         assert!(!validate_manifest(&json!({"version": "1"})));
         assert!(!validate_manifest(&json!({})));
+    }
+
+    #[test]
+    fn platform_entry_never_falls_back_to_top_level() {
+        let key = paths::platform_key();
+        // 带 platforms 但缺本平台：空条目，绝不回退顶层（Windows 包）。
+        let missing = json!({
+            "version": "150.0.7871.186",
+            "file": "win.zip",
+            "platforms": { "no-such-platform": { "file": "other.zip" } }
+        });
+        assert_eq!(platform_entry(&missing), json!({}));
+        // 本平台条目存在：取它并补 version。
+        let mut platforms = serde_json::Map::new();
+        platforms.insert(key.to_string(), json!({ "file": "mine.zip", "size": 3 }));
+        let present = json!({
+            "version": "150.0.7871.186",
+            "file": "win.zip",
+            "platforms": Value::Object(platforms)
+        });
+        let entry = platform_entry(&present);
+        assert_eq!(entry.get("file").unwrap(), "mine.zip");
+        assert_eq!(entry.get("version").unwrap(), "150.0.7871.186");
+        // 扁平清单（手动导入等，无 platforms）：顶层即条目。
+        let flat = json!({ "version": "manual", "file": "x.zip", "exe_name": "chrome" });
+        assert_eq!(platform_entry(&flat), flat);
     }
 }

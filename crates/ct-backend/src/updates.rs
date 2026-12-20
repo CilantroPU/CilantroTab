@@ -1,9 +1,15 @@
-//! 官方更新检测：只查 GitHub 官方 Releases，与现版 updates.py 对齐。
-//! 只提示、永不自动更新；资产必须带官方 sha256 digest 才提供更新。
+//! 更新检测：只提示、永不自动更新。
+//! 内核候选来自自家远程清单（resources/kernel.json），不再查上游
+//! fingerprint-chromium 的 latest——上游原版与自编译内核同版本号但
+//! 内容不同，提示下载必须走清单里钉死的包与 sources。手动导入任意
+//! 版本（含上游原版）不受此影响，仍不锁版本、不校验。
+//! sing-box 与客户端本体仍查各自 GitHub Releases；资产必须带官方
+//! sha256 digest 才提供更新（sing-box）。
 
 use crate::dlutil;
+use crate::kernel;
 use crate::paths;
-use crate::util::{read_json, str_or};
+use crate::util::{read_json, str_or, truthy};
 use serde_json::{json, Value};
 use std::io::Read;
 use std::sync::{Arc, Mutex};
@@ -11,7 +17,6 @@ use std::sync::{Arc, Mutex};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BUNDLED_SINGBOX_VERSION: &str = "1.14.4";
 const API: &str = "https://api.github.com";
-const CHROMIUM_REPO: &str = "adryfish/fingerprint-chromium";
 const SINGBOX_REPO: &str = "SagerNet/sing-box";
 const APP_REPO: &str = "CilantroPU/CilantroTab";
 pub const MIRRORS: [&str; 2] = ["https://gh-proxy.com/", "https://ghfast.top/"];
@@ -67,8 +72,11 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 }
 
 /// 已知问题内核版本名单（升到这些版本会踩已确认缺陷）。
-pub fn chromium_known_bad(version: &str) -> bool {
-    version == "150.0.7871.186"
+/// 只针对上游原版（origin == "upstream"）：自编译内核与上游同版本号
+/// （150.0.7871.186）但已修复缺陷，清单来的候选 origin == "manifest"，
+/// 不标已知问题。手动导入不走候选提示，也不受此名单拦截。
+pub fn chromium_known_bad(version: &str, origin: &str) -> bool {
+    origin == "upstream" && version == "150.0.7871.186"
 }
 
 fn asset_info<F: Fn(&str) -> bool>(release: &Value, pred: F) -> Option<Value> {
@@ -105,19 +113,43 @@ pub fn host_arch() -> &'static str {
     }
 }
 
-pub fn latest_chromium() -> Option<Value> {
-    let rel = get_json(&format!("{}/repos/{}/releases/latest", API, CHROMIUM_REPO))?;
-    match host_os() {
-        "windows" => asset_info(&rel, |n| {
-            n.starts_with("ungoogled-chromium_") && n.ends_with("_windows_x64.zip")
-        }),
-        "macos" => asset_info(&rel, |n| {
-            n.starts_with("ungoogled-chromium_") && n.ends_with("_macos.dmg")
-        }),
-        _ => asset_info(&rel, |n| {
-            n.starts_with("ungoogled-chromium-") && n.ends_with("_linux.tar.xz")
-        }),
+/// 从自家清单组装内核更新候选：取本平台条目，缺条目返回 None
+/// （不提供其他平台的包）。候选带整份清单，下载走清单 sources。
+pub fn chromium_candidate_from_manifest(manifest: &Value) -> Option<Value> {
+    let entry = kernel::platform_entry(manifest);
+    let file = str_or(entry.get("file").unwrap_or(&Value::Null), "");
+    let version = str_or(entry.get("version").unwrap_or(&Value::Null), "");
+    if file.is_empty() || version.is_empty() {
+        return None;
     }
+    Some(json!({
+        "version": version,
+        "file": file,
+        "size": entry.get("size").cloned().unwrap_or(Value::Null),
+        "sha256": entry.get("sha256").cloned().unwrap_or(Value::Null),
+        "origin": "manifest",
+        "manifest": manifest.clone(),
+    }))
+}
+
+/// 内核更新候选：同步拉远程清单（与 refresh_remote_manifest 同一来源），
+/// 拉不到用生效清单兜底（缓存的远程清单或内置清单）。远程清单合法但
+/// 缺本平台条目时直接返回 None，不回退旧清单给其他平台/旧包；
+/// 远程版本低于内置时同样不用（与 refresh 的采用规则一致）。
+pub fn latest_chromium() -> Option<Value> {
+    if let Some(remote) = kernel::fetch_remote_manifest() {
+        let rv = str_or(remote.get("version").unwrap_or(&Value::Null), "");
+        let bv = str_or(
+            kernel::load_builtin_manifest()
+                .get("version")
+                .unwrap_or(&Value::Null),
+            "",
+        );
+        if !is_newer(&bv, &rv) {
+            return chromium_candidate_from_manifest(&remote);
+        }
+    }
+    chromium_candidate_from_manifest(&kernel::active_manifest())
 }
 
 pub fn latest_singbox() -> Option<Value> {
@@ -132,28 +164,56 @@ pub fn latest_singbox() -> Option<Value> {
     })
 }
 
-pub fn latest_app() -> Option<Value> {
-    let rel = get_json(&format!("{}/repos/{}/releases/latest", API, APP_REPO))?;
-    let tag = release_tag(&rel)
-        .map(|v| str_or(v, ""))
-        .unwrap_or_default()
-        .trim_start_matches('v')
-        .to_string();
-    if tag.is_empty() {
-        return None;
+/// 从 releases 列表里挑客户端最新版：只认 v 开头（v 后跟数字）的标签，
+/// 跳过 draft / prerelease；内核包等非 v 标签的 Release 不会触发假
+/// 「可更新」。取版本号最大者，不依赖列表顺序。
+pub fn pick_app_release(releases: &Value) -> Option<Value> {
+    let list = releases.as_array()?;
+    let mut best: Option<Value> = None;
+    for rel in list {
+        if truthy(rel.get("draft").unwrap_or(&Value::Null))
+            || truthy(rel.get("prerelease").unwrap_or(&Value::Null))
+        {
+            continue;
+        }
+        let tag = str_or(rel.get("tag_name").unwrap_or(&Value::Null), "");
+        let version = match tag.strip_prefix('v') {
+            Some(v) if v.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) => v,
+            _ => continue,
+        };
+        let cand = json!({
+            "version": version,
+            "url": str_or(rel.get("html_url").unwrap_or(&Value::Null), ""),
+        });
+        let better = match &best {
+            None => true,
+            Some(b) => is_newer(
+                version,
+                &str_or(b.get("version").unwrap_or(&Value::Null), ""),
+            ),
+        };
+        if better {
+            best = Some(cand);
+        }
     }
-    Some(json!({
-        "version": tag,
-        "url": str_or(rel.get("html_url").unwrap_or(&Value::Null), ""),
-    }))
+    best
 }
 
-fn release_tag(rel: &Value) -> Option<&Value> {
-    rel.get("tag_name")
+pub fn latest_app() -> Option<Value> {
+    let rels = get_json(&format!(
+        "{}/repos/{}/releases?per_page=30",
+        API, APP_REPO
+    ))?;
+    pick_app_release(&rels)
 }
 
-/// 把官方资产信息组装成 kernel 能用的清单（直连 + 公共镜像源）。
+/// 把候选组装成 kernel 能用的清单。清单来的候选带整份清单，
+/// 原样返回（下载走清单 sources + 本平台条目）；无清单的旧形状
+/// 候选才按直连 + 公共镜像源组装扁平清单。
 pub fn candidate_chromium_manifest(info: &Value) -> Value {
+    if let Some(m) = info.get("manifest").filter(|m| m.is_object()) {
+        return m.clone();
+    }
     let url = str_or(info.get("url").unwrap_or(&Value::Null), "");
     let fname = str_or(info.get("file").unwrap_or(&Value::Null), "").to_lowercase();
     let (exe_name, kind) = if fname.ends_with(".dmg") {
@@ -356,4 +416,67 @@ pub fn read_version_marker() -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_bad_only_flags_upstream_stock() {
+        assert!(chromium_known_bad("150.0.7871.186", "upstream"));
+        // 自编译内核同版本号、清单来源：不标。
+        assert!(!chromium_known_bad("150.0.7871.186", "manifest"));
+        assert!(!chromium_known_bad("150.0.7871.186", ""));
+        assert!(!chromium_known_bad("148.0.7778.215", "upstream"));
+    }
+
+    #[test]
+    fn candidate_comes_from_manifest_platform_entry() {
+        let key = paths::platform_key();
+        let mut platforms = serde_json::Map::new();
+        platforms.insert(
+            key.to_string(),
+            json!({ "file": "mine.zip", "size": 10, "sha256": "abc" }),
+        );
+        let manifest = json!({
+            "version": "150.0.7871.186",
+            "file": "win.zip",
+            "sources": [{ "name": "s", "url": "https://example.com/{file}" }],
+            "platforms": Value::Object(platforms)
+        });
+        let cand = chromium_candidate_from_manifest(&manifest).unwrap();
+        assert_eq!(cand.get("version").unwrap(), "150.0.7871.186");
+        assert_eq!(cand.get("file").unwrap(), "mine.zip");
+        assert_eq!(cand.get("origin").unwrap(), "manifest");
+        // 下载清单即整份自家清单（sources 在内）。
+        assert_eq!(candidate_chromium_manifest(&cand), manifest);
+        // 缺本平台条目：无候选，不拿顶层 Windows 包。
+        let missing = json!({
+            "version": "150.0.7871.186",
+            "file": "win.zip",
+            "sources": [{ "name": "s", "url": "https://example.com/{file}" }],
+            "platforms": { "no-such-platform": { "file": "other.zip" } }
+        });
+        assert!(chromium_candidate_from_manifest(&missing).is_none());
+    }
+
+    #[test]
+    fn app_release_only_accepts_v_tags() {
+        let rels = json!([
+            { "tag_name": "kernel-150.0.7871.186", "html_url": "https://example.com/k" },
+            { "tag_name": "v1.1.3", "html_url": "https://example.com/113" },
+            { "tag_name": "v1.1.4", "html_url": "https://example.com/114", "draft": true },
+            { "tag_name": "v9.9.9", "html_url": "https://example.com/pre", "prerelease": true },
+            { "tag_name": "150.0.7871.186", "html_url": "https://example.com/bare" }
+        ]);
+        let picked = pick_app_release(&rels).unwrap();
+        assert_eq!(picked.get("version").unwrap(), "1.1.3");
+        assert_eq!(picked.get("url").unwrap(), "https://example.com/113");
+        // 只有非 v 标签时无候选。
+        assert!(pick_app_release(&json!([
+            { "tag_name": "kernel-150", "html_url": "https://example.com/k" }
+        ]))
+        .is_none());
+    }
 }

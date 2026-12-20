@@ -1,4 +1,27 @@
 "use strict";
+/* ---------------- 屏蔽网页快捷键（客户端窗口不是浏览器） ----------------
+   拦 F5 / F11 / F12、Ctrl+R/W/T/N/P/S/U、Alt+左右方向键、Ctrl +/-/0 缩放
+   （Cmd 同组一并拦）；Ctrl+C/V/X/A/Z 等编辑快捷键不拦。
+   捕获阶段拦截，先于页面其他 keydown 处理。 */
+document.addEventListener("keydown", function (e) {
+  var key = e.key || "";
+  var block = false;
+  if (key === "F5" || key === "F11" || key === "F12") {
+    block = true;
+  } else if (e.altKey && !e.ctrlKey && !e.metaKey &&
+      (key === "ArrowLeft" || key === "ArrowRight" || key === "Left" || key === "Right")) {
+    block = true;
+  } else if (e.ctrlKey || e.metaKey) {
+    var k = key.length === 1 ? key.toLowerCase() : key;
+    if ("rwtnpsu".indexOf(k) !== -1 || k === "+" || k === "=" || k === "-" || k === "_" || k === "0") {
+      block = true;
+    }
+  }
+  if (block) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
 /* ---------------- API 令牌（主程序经 URL fragment 注入） ---------------- */
 window.CT_TOKEN = "";
 try {
@@ -133,7 +156,8 @@ async function refreshKernel() {
   const busy = ["downloading", "verifying", "extracting"].includes(st.status);
   kernelInfo = { version: st.version, size: st.size, sources: st.sources };
   $("#kernelBox").classList.toggle("hidden", st.installed && !busy && !kernelBoxOpen);
-  $("#btnDownload").disabled = busy;
+  // st.version 为空 = 清单无本平台可用内核，下载按钮禁用（手动导入仍可用）。
+  $("#btnDownload").disabled = busy || !st.version;
   if (!st.installed || busy || kernelBoxOpen) {
     const wrap = $("#dlWrap"), bar = $("#dlBar"), txt = $("#dlText"), err = $("#kernelErr");
     if (st.status === "downloading" || st.status === "verifying" || st.status === "extracting") {
