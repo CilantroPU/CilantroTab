@@ -368,7 +368,8 @@ html[data-theme="light"] .ops button.danger:hover { color: #c62f27; }
   position: fixed; right: 22px; bottom: 31px; z-index: 200;
   font-size: 13px; line-height: 1; white-space: nowrap;
 }
-#verLabel { color: #e0a63f; }
+#verLabel { color: #e0a63f; cursor: pointer; }
+#verLabel:hover { text-decoration: underline; }
 #verUpdate { color: #00aaef; font-weight: 700; margin-left: 10px; text-decoration: none; }
 #verUpdate:hover { text-decoration: underline; }
 .fab-btn {

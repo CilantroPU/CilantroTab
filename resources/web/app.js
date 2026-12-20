@@ -365,7 +365,9 @@ function updX(kind, version) {
    点击经服务端在系统浏览器打开 GitHub 发布页（程序更新不再用侧栏提示框）。 */
 function renderVerBar(u) {
   if (!u || !u.app) return;
-  $("#verLabel").textContent = t("verLabel", { v: u.app.current || "" });
+  const label = $("#verLabel");
+  label.textContent = t("verLabel", { v: u.app.current || "" });
+  label.title = t("verSiteTip");
   const link = $("#verUpdate");
   if (u.app.available) {
     link.textContent = t("verUpdate");
@@ -375,6 +377,12 @@ function renderVerBar(u) {
     link.classList.add("hidden");
   }
 }
+
+/* 版本标签点击经服务端在系统浏览器打开官网（地址服务端写死白名单） */
+$("#verLabel").addEventListener("click", async () => {
+  try { await api("/api/site/open", { method: "POST", body: "{}" }); }
+  catch (e) { toast(e.message, 4500); }
+});
 
 $("#verUpdate").addEventListener("click", async (ev) => {
   ev.preventDefault();

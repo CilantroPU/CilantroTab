@@ -28,7 +28,10 @@ jobs:
 
       - name: Install Tauri CLI
         shell: pwsh
-        run: npm i -g "@tauri-apps/cli@^2"
+        # Pinned: crates/ct-app/windows/installer.nsi is a copy of this
+        # version's default NSIS template with one marked change; bump
+        # both together.
+        run: npm i -g "@tauri-apps/cli@2.13.1"
 
       - name: Tauri build
         working-directory: crates/ct-app

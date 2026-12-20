@@ -1382,6 +1382,20 @@ fn h_export_download(fname_raw: &str) -> Response {
         .unwrap()
 }
 
+/// 官网地址（写死白名单）：右下角版本标签点击打开，只此一个地址，
+/// 不接受前端传入的任意 URL。
+const SITE_URL: &str = "https://cilantrotab.xyz";
+
+/// 打开官网：仅控制台内部凭证可用（同窗口控制的边界），外部令牌
+/// 即使 API 已启用也不能借此在用户机器上开页面。
+fn h_open_site(kind: AuthKind) -> Response {
+    if !matches!(kind, AuthKind::Internal) {
+        return err(403, "该接口仅供控制台内部调用");
+    }
+    open_url(SITE_URL);
+    ok(json!({ "opened": true, "url": SITE_URL }))
+}
+
 fn open_url(url: &str) {
     #[cfg(target_os = "windows")]
     {
@@ -1526,6 +1540,7 @@ async fn dispatch(
             start_update_check(&st);
             ok(updates_view(&st))
         }
+        ("/api/site/open", _) if post => h_open_site(kind.0),
         ("/api/updates/app/open", _) if post => {
             let ap = st
                 .candidates
