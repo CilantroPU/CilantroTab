@@ -134,9 +134,8 @@ pub fn measure_tap(tap: &Map<String, Value>, base_url: &str) -> Result<Value, St
         args.push("--disable-gpu".into());
         args.push("--enable-unsafe-swiftshader".into());
     }
-    let pv = crate::util::str_or(tap.get("platform_version").unwrap_or(&Value::Null), "");
-    if !pv.is_empty() {
-        args.push(format!("--fingerprint-platform-version={}", pv));
+    if let Some(arg) = crate::store::platform_version_arg(tap) {
+        args.push(arg);
     }
     let cores = py_int_or0(tap.get("cpu_cores").unwrap_or(&Value::Null));
     if cores > 0 {

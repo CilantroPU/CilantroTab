@@ -50,6 +50,7 @@ let kernelInfo = { version: "", size: 0, sources: [] };
 let kernelBoxOpen = false;
 let sbBoxOpen = false;
 let sysRec = 0;   // 系统建议同时打开上限（0 = 还不知道）
+let hostPlatform = "windows";   // 宿主机系统（/api/system 回填），新建环境默认模拟系统跟随它
 
 /* ---------------- 主题（右下角圆形按钮，太阳/月亮） ---------------- */
 const SUN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/></svg>`;
@@ -1085,7 +1086,7 @@ function openEditor(tap) {
   loadLabels();
   $("#f_note").value = tap ? (tap.note || "") : "";
   $("#f_seed").value = tap ? tap.seed : "";
-  $("#f_platform").value = tap ? tap.platform : "windows";
+  $("#f_platform").value = tap ? tap.platform : hostPlatform;
   $("#f_platform_version").value = tap ? (tap.platform_version || "") : "";
   $("#f_brand").value = tap ? tap.brand : "Chrome";
   $("#f_language").value = tap ? (tap.language || "en-US") : "en-US";
@@ -1410,6 +1411,7 @@ async function refreshSystem() {
   try {
     const s = await api("/api/system");
     sysRec = s.recommended || 0;
+    if (s.host_platform) hostPlatform = s.host_platform;
     renderTaps();
   } catch (e) { /* 静默 */ }
 }

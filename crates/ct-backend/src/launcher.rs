@@ -94,11 +94,8 @@ pub fn build_args(
         args.push("--disable-features=WebGPU".into());
         args.push("--disable-unsafe-webgpu".into());
     }
-    if truthy(&g("platform_version")) {
-        args.push(format!(
-            "--fingerprint-platform-version={}",
-            py_str(&g("platform_version"))
-        ));
+    if let Some(arg) = store::platform_version_arg(tap) {
+        args.push(arg);
     }
     // 品牌/UA 版本/gpu-rule 统一由 store 按已装内核版本门控
     args.extend(store::brand_version_args(tap));
