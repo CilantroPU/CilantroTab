@@ -57,16 +57,65 @@ pub fn host_windows_build() -> Option<u32> {
     }
 }
 
+/// 宿主机 macOS 版本（如 "13.7.8"），读 SystemVersion.plist 的
+/// ProductVersion 并归一为三段式（内核版本表同为 x.y.z，手填值
+/// 亦原样透传）。非 macOS / 读取或格式异常返回 None，绝不猜。
+pub fn host_macos_version() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::OnceLock;
+        static VERSION: OnceLock<Option<String>> = OnceLock::new();
+        VERSION
+            .get_or_init(|| {
+                let text = std::fs::read_to_string(
+                    "/System/Library/CoreServices/SystemVersion.plist",
+                )
+                .ok()?;
+                parse_macos_product_version(&text)
+            })
+            .clone()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// 从 SystemVersion.plist 文本提取 ProductVersion 并归一三段式。
+pub fn parse_macos_product_version(plist: &str) -> Option<String> {
+    let key = plist.find("<key>ProductVersion</key>")?;
+    let rest = &plist[key..];
+    let start = rest.find("<string>")? + "<string>".len();
+    let end = rest[start..].find("</string>")? + start;
+    let raw = rest[start..end].trim();
+    let mut parts: Vec<&str> = raw.split('.').collect();
+    if parts.is_empty() || parts.len() > 3 {
+        return None;
+    }
+    if !parts
+        .iter()
+        .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+    {
+        return None;
+    }
+    while parts.len() < 3 {
+        parts.push("0");
+    }
+    Some(parts.join("."))
+}
+
 /// 有效系统版本解析（纯函数，启动/量测/体检三路共用）：
 /// 手填非空永远优先；留空且模拟系统=宿主机时跟随——Win10 宿主机
 /// （build<22000）传 "10"，Win11 维持留空（内核默认即 Win11 24H2，
-/// 不传未经验证的 "11"）；macOS 内核接受的版本格式未确认，留空不传；
+/// 不传未经验证的 "11"）；macOS 传宿主机真实版本（留空时内核按
+/// 种子抽 15.x/26.x，与宿主字体/系统对不上会被判虚拟机）；
 /// Linux 本常为空，留空不传；跨系统留空不传；探测失败留空不传。
 pub fn resolve_platform_version(
     platform: &str,
     manual: &str,
     host: &str,
     host_build: Option<u32>,
+    host_macos: Option<&str>,
 ) -> Option<String> {
     let manual = manual.trim();
     if !manual.is_empty() {
@@ -80,6 +129,7 @@ pub fn resolve_platform_version(
             Some(b) if b < 22000 => Some("10".to_string()),
             _ => None,
         },
+        "macos" => host_macos.map(|v| v.to_string()),
         _ => None,
     }
 }
@@ -88,7 +138,13 @@ pub fn resolve_platform_version(
 pub fn effective_platform_version(tap: &Map<String, Value>) -> Option<String> {
     let platform = str_or(tap.get("platform").unwrap_or(&Value::Null), "");
     let manual = str_or(tap.get("platform_version").unwrap_or(&Value::Null), "");
-    resolve_platform_version(&platform, &manual, host_platform(), host_windows_build())
+    resolve_platform_version(
+        &platform,
+        &manual,
+        host_platform(),
+        host_windows_build(),
+        host_macos_version().as_deref(),
+    )
 }
 
 /// --fingerprint-platform-version 参数（无有效版本时 None，三路共用）。
@@ -878,36 +934,53 @@ mod tests {
     fn platform_version_follows_host_when_blank() {
         // 手填永远优先（含跨系统）
         assert_eq!(
-            resolve_platform_version("windows", "10", "windows", Some(26100)),
+            resolve_platform_version("windows", "10", "windows", Some(26100), None),
             Some("10".to_string())
         );
         assert_eq!(
-            resolve_platform_version("linux", "6.1", "windows", Some(19045)),
+            resolve_platform_version("linux", "6.1", "windows", Some(19045), None),
             Some("6.1".to_string())
         );
         // Win10 宿主机留空 -> 10；Win11 留空 -> 不传（内核默认）
         assert_eq!(
-            resolve_platform_version("windows", "", "windows", Some(19045)),
+            resolve_platform_version("windows", "", "windows", Some(19045), None),
             Some("10".to_string())
         );
         assert_eq!(
-            resolve_platform_version("windows", "", "windows", Some(26100)),
+            resolve_platform_version("windows", "", "windows", Some(26100), None),
             None
         );
         // 探测失败 -> 不传，绝不猜
-        assert_eq!(resolve_platform_version("windows", "", "windows", None), None);
+        assert_eq!(resolve_platform_version("windows", "", "windows", None, None), None);
         // 跨系统留空 -> 不跟随
         assert_eq!(
-            resolve_platform_version("windows", "", "linux", None),
+            resolve_platform_version("windows", "", "linux", None, None),
             None
         );
         assert_eq!(
-            resolve_platform_version("macos", "", "windows", Some(19045)),
+            resolve_platform_version("macos", "", "windows", Some(19045), None),
             None
         );
-        // Linux / macOS 同系统留空 -> 不传（mac 格式未确认）
-        assert_eq!(resolve_platform_version("linux", "", "linux", None), None);
-        assert_eq!(resolve_platform_version("macos", "", "macos", None), None);
+        // Linux 同系统留空 -> 不传；macOS 同系统留空 -> 跟随宿主版本
+        assert_eq!(resolve_platform_version("linux", "", "linux", None, None), None);
+        assert_eq!(
+            resolve_platform_version("macos", "", "macos", None, Some("13.7.8")),
+            Some("13.7.8".to_string())
+        );
+        // macOS 探测失败 -> 不传；跨系统模拟 macos 不跟随
+        assert_eq!(resolve_platform_version("macos", "", "macos", None, None), None);
+        assert_eq!(
+            resolve_platform_version("macos", "", "windows", Some(26100), Some("13.7.8")),
+            None
+        );
+        // plist 解析：三段原样、两段补 0、异常不猜
+        let plist = "<key>ProductVersion</key>\n<string>13.7.8</string>";
+        assert_eq!(parse_macos_product_version(plist).as_deref(), Some("13.7.8"));
+        let plist2 = "<key>ProductVersion</key><string>15.3</string>";
+        assert_eq!(parse_macos_product_version(plist2).as_deref(), Some("15.3.0"));
+        assert_eq!(parse_macos_product_version("<string>13.7.8</string>"), None);
+        let plist3 = "<key>ProductVersion</key><string>13.x</string>";
+        assert_eq!(parse_macos_product_version(plist3), None);
         // 新建默认模拟系统 = 宿主机
         assert_eq!(
             defaults().get("platform"),
