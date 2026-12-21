@@ -433,11 +433,11 @@ mod tests {
 
     #[test]
     fn candidate_comes_from_manifest_platform_entry() {
-        let key = paths::platform_key();
+        let key = paths::kernel_platform_key();
         let mut platforms = serde_json::Map::new();
         platforms.insert(
             key.to_string(),
-            json!({ "file": "mine.zip", "size": 10, "sha256": "abc" }),
+            json!({ "file": "mine.zip", "size": 10, "sha256": "d".repeat(64) }),
         );
         let manifest = json!({
             "version": "150.0.7871.186",
@@ -459,6 +459,18 @@ mod tests {
             "platforms": { "no-such-platform": { "file": "other.zip" } }
         });
         assert!(chromium_candidate_from_manifest(&missing).is_none());
+        // 本平台条目是占位（内核未就绪）：同样无候选，不提示更新。
+        let mut platforms = serde_json::Map::new();
+        platforms.insert(
+            key.to_string(),
+            json!({ "file": "mine.zip", "size": 0, "sha256": "", "pending": true }),
+        );
+        let pending = json!({
+            "version": "150.0.7871.186",
+            "sources": [{ "name": "s", "url": "https://example.com/{file}" }],
+            "platforms": Value::Object(platforms)
+        });
+        assert!(chromium_candidate_from_manifest(&pending).is_none());
     }
 
     #[test]

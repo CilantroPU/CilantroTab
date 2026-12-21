@@ -28,12 +28,21 @@
    "exe_name": "chrome.exe",
    "kind": "zip"
   },
-  "macos": {
-   "file": "ungoogled-chromium_148.0.7778.215-1.1_macos.dmg",
-   "sha256": "b72f091e2e1a7583eed389c4b8e3534ed355e568af8c8bbf8fc30a25e23ca679",
-   "size": 140187500,
+  "macos-arm64": {
+   "file": "fingerprint-chromium-150.0.7871.186-macos-arm64.zip",
+   "sha256": "",
+   "size": 0,
    "exe_name": "Chromium",
-   "kind": "dmg"
+   "kind": "zip",
+   "pending": true
+  },
+  "macos-x64": {
+   "file": "fingerprint-chromium-150.0.7871.186-macos-x64.zip",
+   "sha256": "",
+   "size": 0,
+   "exe_name": "Chromium",
+   "kind": "zip",
+   "pending": true
   },
   "linux": {
    "file": "fingerprint-chromium-150.0.7871.186-linux-x64.tar.xz",

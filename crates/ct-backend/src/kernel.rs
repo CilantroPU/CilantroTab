@@ -123,18 +123,24 @@ pub fn installed_is_150() -> bool {
     installed_version().starts_with("150.")
 }
 
-/// 当前平台的内核条目：清单带 platforms 时取分平台条目（补 version）；
-/// 带 platforms 但缺本平台条目（或条目无 file）时返回空对象，表示本平台
-/// 无可用内核——绝不回退顶层条目（顶层是 Windows 包，其他平台拿了也用不了）。
-/// 不带 platforms 的扁平清单（手动导入、旧候选清单）顶层即条目，原样返回。
+/// 当前平台的内核条目：清单带 platforms 时按 kernel_platform_key 取
+/// 分平台条目（macOS 分 macos-arm64 / macos-x64，补 version）；
+/// 带 platforms 但缺本平台条目、或条目不可下载时返回空对象，表示
+/// 本平台无可用内核——绝不回退顶层条目（顶层是 Windows 包，其他
+/// 平台拿了也用不了）。条目不可下载包括占位条目：pending 为真、
+/// sha256 不是 64 位十六进制、或 size 不为正数（内核包未就绪时
+/// 清单先占位，填实 size/sha256 并去掉 pending 后才对外可用，
+/// 占位期间状态显示无可用版本、更新候选为空、下载明确报错，
+/// 不会下到坏包）。不带 platforms 的扁平清单（手动导入、旧候选
+/// 清单）顶层即条目，原样返回，不受占位门控（手动导入不校验）。
 pub fn platform_entry(manifest: &Value) -> Value {
-    let key = paths::platform_key();
+    platform_entry_for(manifest, paths::kernel_platform_key())
+}
+
+pub fn platform_entry_for(manifest: &Value, key: &str) -> Value {
     let platforms = manifest.get("platforms").unwrap_or(&Value::Null);
     if platforms.is_object() && truthy(platforms) {
-        if let Some(entry) = platforms
-            .get(key)
-            .filter(|e| e.is_object() && truthy(e.get("file").unwrap_or(&Value::Null)))
-        {
+        if let Some(entry) = platforms.get(key).filter(|e| entry_downloadable(e)) {
             let mut merged = entry.as_object().unwrap().clone();
             if !merged.contains_key("version") {
                 if let Some(v) = manifest.get("version") {
@@ -146,6 +152,22 @@ pub fn platform_entry(manifest: &Value) -> Value {
         return json!({});
     }
     manifest.clone()
+}
+
+/// platforms 条目是否可下载：file 非空、非占位、sha256 为 64 位
+/// 十六进制、size 为正数。任一不满足按无可用内核处理（fail-closed）。
+fn entry_downloadable(entry: &Value) -> bool {
+    if !entry.is_object() || truthy(entry.get("pending").unwrap_or(&Value::Null)) {
+        return false;
+    }
+    if !truthy(entry.get("file").unwrap_or(&Value::Null)) {
+        return false;
+    }
+    let sha = str_or(entry.get("sha256").unwrap_or(&Value::Null), "");
+    if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    py_int_or0(entry.get("size").unwrap_or(&Value::Null)) > 0
 }
 
 /// 当前生效清单：数据目录有合法 kernel-remote.json 用它，否则内置清单。
@@ -934,7 +956,8 @@ mod tests {
 
     #[test]
     fn platform_entry_never_falls_back_to_top_level() {
-        let key = paths::platform_key();
+        let key = paths::kernel_platform_key();
+        let sha = "a".repeat(64);
         // 带 platforms 但缺本平台：空条目，绝不回退顶层（Windows 包）。
         let missing = json!({
             "version": "150.0.7871.186",
@@ -942,9 +965,12 @@ mod tests {
             "platforms": { "no-such-platform": { "file": "other.zip" } }
         });
         assert_eq!(platform_entry(&missing), json!({}));
-        // 本平台条目存在：取它并补 version。
+        // 本平台条目存在且可下载：取它并补 version。
         let mut platforms = serde_json::Map::new();
-        platforms.insert(key.to_string(), json!({ "file": "mine.zip", "size": 3 }));
+        platforms.insert(
+            key.to_string(),
+            json!({ "file": "mine.zip", "size": 3, "sha256": sha }),
+        );
         let present = json!({
             "version": "150.0.7871.186",
             "file": "win.zip",
@@ -953,8 +979,79 @@ mod tests {
         let entry = platform_entry(&present);
         assert_eq!(entry.get("file").unwrap(), "mine.zip");
         assert_eq!(entry.get("version").unwrap(), "150.0.7871.186");
-        // 扁平清单（手动导入等，无 platforms）：顶层即条目。
+        // 扁平清单（手动导入等，无 platforms）：顶层即条目，不受占位门控。
         let flat = json!({ "version": "manual", "file": "x.zip", "exe_name": "chrome" });
         assert_eq!(platform_entry(&flat), flat);
+    }
+
+    #[test]
+    fn platform_entry_splits_macos_by_arch() {
+        let sha = "b".repeat(64);
+        let manifest = json!({
+            "version": "150.0.7871.186",
+            "file": "win.zip",
+            "platforms": {
+                "windows": { "file": "win.zip", "size": 1, "sha256": sha },
+                "macos-arm64": { "file": "mac-arm64.zip", "size": 2, "sha256": sha },
+                "macos-x64": { "file": "mac-x64.zip", "size": 3, "sha256": sha },
+                "linux": { "file": "linux.tar.xz", "size": 4, "sha256": sha }
+            }
+        });
+        // 双架构各取各的包，互不串。
+        let arm = platform_entry_for(&manifest, "macos-arm64");
+        assert_eq!(arm.get("file").unwrap(), "mac-arm64.zip");
+        assert_eq!(arm.get("version").unwrap(), "150.0.7871.186");
+        let x64 = platform_entry_for(&manifest, "macos-x64");
+        assert_eq!(x64.get("file").unwrap(), "mac-x64.zip");
+        // 旧版只认 "macos" 键的清单形态：新清单已无此键，明确无可用内核。
+        assert_eq!(platform_entry_for(&manifest, "macos"), json!({}));
+        // 非 Mac 键不受影响。
+        assert_eq!(
+            platform_entry_for(&manifest, "windows").get("file").unwrap(),
+            "win.zip"
+        );
+        assert_eq!(
+            platform_entry_for(&manifest, "linux").get("file").unwrap(),
+            "linux.tar.xz"
+        );
+    }
+
+    #[test]
+    fn placeholder_entry_is_not_downloadable() {
+        let sha = "c".repeat(64);
+        // 内核未就绪的占位条目（pending + 空 sha + size 0）：无可用内核。
+        let pending = json!({
+            "version": "150.0.7871.186",
+            "platforms": {
+                "macos-arm64": {
+                    "file": "fingerprint-chromium-150.0.7871.186-macos-arm64.zip",
+                    "sha256": "", "size": 0, "exe_name": "Chromium",
+                    "kind": "zip", "pending": true
+                }
+            }
+        });
+        assert_eq!(platform_entry_for(&pending, "macos-arm64"), json!({}));
+        // 填了 sha/size 但 pending 还在：仍不可用（发包时须一并去掉）。
+        let mut still = pending.clone();
+        still["platforms"]["macos-arm64"]["sha256"] = json!(sha);
+        still["platforms"]["macos-arm64"]["size"] = json!(123);
+        assert_eq!(platform_entry_for(&still, "macos-arm64"), json!({}));
+        // 去掉 pending 且 sha/size 齐全：可用。
+        let mut ready = still.clone();
+        ready["platforms"]["macos-arm64"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pending");
+        assert_eq!(
+            platform_entry_for(&ready, "macos-arm64").get("size").unwrap(),
+            123
+        );
+        // sha 形状不对 / size 不为正：同样 fail-closed。
+        let mut bad_sha = ready.clone();
+        bad_sha["platforms"]["macos-arm64"]["sha256"] = json!("xyz");
+        assert_eq!(platform_entry_for(&bad_sha, "macos-arm64"), json!({}));
+        let mut bad_size = ready.clone();
+        bad_size["platforms"]["macos-arm64"]["size"] = json!(0);
+        assert_eq!(platform_entry_for(&bad_size, "macos-arm64"), json!({}));
     }
 }
