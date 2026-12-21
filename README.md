@@ -14,11 +14,11 @@ A local multi-environment fingerprint browser client with **native support for m
 - **Profile numbers** — every profile gets a permanent, never-reused number at creation (delete all 100, the next one is still 101). The list, search (type `3` or `#3` for an exact match), the quit dialog and the API all address profiles by number — just tell your agent "open profile 3"
 - **Protocol & exit probing** — saving a profile automatically probes its proxy: protocol type, whether it is encrypted, exit IP and geography, shown right in the profile list. When several profiles share one proxy link, or measure the same exit IP, you get a warning — no more silent multi-account collisions (advisory only, never blocking)
 - **Profile health check** — every profile is checked on four points: exit drift (only a country change warns — an IP change alone is normal), timezone / language alignment with the exit, a measured WebRTC leak test, and fingerprint signal set collisions with other profiles. The verdict shows as a status dot plus one short line on the profile card — advisory only, never blocks a start, no dialogs
-- **Fingerprint isolation** — built on fingerprint-chromium 148 (SHA256-verified). Each environment derives an independent fingerprint from its seed — Canvas, audio, WebGL and other fingerprint signals all differ between environments, and stay stable across launches of the same environment. Once upstream fixes the newer release's defects, an optional kernel update will be offered
+- **Fingerprint isolation** — built on a self-compiled Chromium 150 fingerprint kernel (SHA256-verified). Each environment derives an independent fingerprint from its seed — Canvas, audio, WebGL and other fingerprint signals all differ between environments, and stay stable across launches of the same environment. Existing environments keep their hardware identity across the kernel upgrade; new ones start on 150 directly
 - **Follow proxy** — language and timezone can follow the proxy exit with one toggle: on save, the app dials through the proxy, resolves the exit's geography and aligns both automatically — no more "IP in Los Angeles, timezone in New York"
 - **Fingerprint controls** — hardware-noise toggles (WebGL / Canvas / AudioContext / ClientRects / fonts), CPU core count, hardware acceleration, Do Not Track, and a WebRTC policy that can disable non-proxied UDP to prevent real-IP leaks
 - **Environment management** — batch open/delete, groups and tags picked from searchable dropdowns (tags carry colors), favorites; environments export to `.cttap` packages (config-only or full migration with login state) and import on another machine — exit probe results travel with the package, so the new machine does not need to re-measure
-- **Updates** — kernel and sing-box check official GitHub Releases only, notify-only, never forced. The 150 kernel has a known Canvas crash defect; the app warns about it explicitly and stays pinned to 148
+- **Updates** — the app, kernel and sing-box check official GitHub Releases only, notify-only, never forced. Kernel updates follow our own manifest and no longer prompt for the upstream build; manually downloading and importing any kernel version still works
 
 </details>
 
@@ -74,17 +74,36 @@ Full API documentation: [docs/API.en.md](docs/API.en.md)
 </details>
 
 <details>
+<summary><h2>🖥 Screenshots</h2></summary>
+
+**Profile list** — every profile shows its number, proxy protocol, exit geography and health status at a glance; groups, tags and favorites keep large collections organized:
+
+![Profile list](docs/images/ui-list-en.png)
+
+**Edit profile** — paste a share link and the exit is probed automatically; language and timezone can follow the proxy, and fingerprint controls (hardware noise, CPU cores, hardware acceleration, WebRTC policy) live in the same dialog:
+
+![Edit profile](docs/images/ui-edit-en.png)
+
+**Profile health check** — exit drift, timezone / language alignment, a measured WebRTC leak test and fingerprint collisions, summarized on the profile card:
+
+![Profile health check](docs/images/ui-health-en.png)
+
+</details>
+
+<details>
 <summary><h2>📊 Field test</h2></summary>
 
-An environment on an AnyTLS Los Angeles node, with "follow proxy" enabled — timezone and language auto-aligned to the exit (America/Los_Angeles / en-US):
+A macOS profile with a London exit and "follow proxy" enabled — language and timezone auto-aligned to the exit (en-GB / Europe/London). You can run the same checks on your own profiles with the links below.
 
-The built-in check page — exit, language and timezone all consistent:
+**[BrowserScan](https://www.browserscan.net/)** — fingerprint authenticity **100%**, not detected as a proxy, not flagged as a bot; browser, platform, language and timezone all consistent with the exit:
 
-![Environment check page](docs/images/selfcheck-la.png)
+![BrowserScan result](docs/images/browserscan-100-en.png)
 
-BrowserScan — fingerprint authenticity 100%, not detected as a proxy, not flagged as a bot:
+**[who.1ms.dog](https://who.1ms.dog/)** — in the "seeming to be elsewhere" view, the only two findings are round-trip latency and the TCP connection fingerprint, both inherent to using a proxy exit and not something any browser can change; no environment-tampering finding. In the "privacy only" view it grades **A**, with a stable trackable fingerprint being the only item — exactly what a fingerprint browser is supposed to provide (one stable identity per profile):
 
-![BrowserScan result](docs/images/browserscan-la-100-en.png)
+| Seeming to be elsewhere | Privacy only |
+|---|---|
+| ![who.1ms.dog disguise check](docs/images/who-disguise-en.png) | ![who.1ms.dog privacy check](docs/images/who-privacy-en.png) |
 
 > Note: geolocation databases disagree on some exit IPs. Follow-proxy uses the database the app queries; if a checker site you use locates the exit differently, turn follow off for that field and set the timezone manually.
 
