@@ -628,6 +628,105 @@ fn finish_install(
     Ok(real_exe)
 }
 
+/// 把 zip 解到 tmp。unix 符号链接条目（Chromium.app 的 Framework
+/// 链接就是这种）按链接重建——旧实现把链接目标文本写成普通文件，
+/// 装完的 .app 是坏的。链接目标必须是相对路径且解析后仍在 tmp
+/// 内（防 zip slip 经链接逃逸；正常内核包的链接都在 bundle 内
+/// 相对指向），不合规的链接让整个安装明确失败，不静默写坏包。
+fn extract_zip_archive<R: std::io::Read + std::io::Seek>(
+    z: &mut zip::ZipArchive<R>,
+    tmp: &std::path::Path,
+) -> Result<(), String> {
+    for i in 0..z.len() {
+        let mut entry = z.by_index(i).map_err(|e| e.to_string())?;
+        let rel = match entry.enclosed_name() {
+            Some(p) => p.to_path_buf(),
+            None => continue,
+        };
+        let target = tmp.join(&rel);
+        #[cfg(unix)]
+        if entry.is_symlink() {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+            use std::os::unix::ffi::OsStringExt;
+            let link = std::path::PathBuf::from(std::ffi::OsString::from_vec(buf));
+            let parent = target.parent().unwrap_or(tmp);
+            if link.is_absolute() || !lexically_within(tmp, &parent.join(&link)) {
+                return Err(format!(
+                    "内核包内符号链接指向包外，已拒绝安装：{} -> {}",
+                    rel.display(),
+                    link.display()
+                ));
+            }
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            remove_path_if_exists(&target);
+            std::os::unix::fs::symlink(&link, &target).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if entry.is_dir() {
+            std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            // 同名位置先前是链接时先删掉，避免 File::create 穿链接写到别处。
+            if std::fs::symlink_metadata(&target)
+                .map(|md| md.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                let _ = std::fs::remove_file(&target);
+            }
+            let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
+            std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+            #[cfg(unix)]
+            {
+                if let Some(mode) = entry.unix_mode() {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(
+                        &target,
+                        std::fs::Permissions::from_mode(mode & 0o7777),
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn remove_path_if_exists(p: &std::path::Path) {
+    if let Ok(md) = std::fs::symlink_metadata(p) {
+        if md.is_dir() && !md.file_type().is_symlink() {
+            let _ = std::fs::remove_dir_all(p);
+        } else {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// 词法判断 path（可含 ./..）解析后是否仍在 base 内，不碰文件系统
+/// （链接目标此刻可能还不存在）。
+fn lexically_within(base: &std::path::Path, path: &std::path::Path) -> bool {
+    fn normalize(p: &std::path::Path) -> Vec<std::ffi::OsString> {
+        let mut out: Vec<std::ffi::OsString> = Vec::new();
+        for c in p.components() {
+            match c {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                std::path::Component::RootDir => out.push("/".into()),
+                std::path::Component::Prefix(pre) => out.push(pre.as_os_str().to_os_string()),
+                std::path::Component::Normal(s) => out.push(s.to_os_string()),
+            }
+        }
+        out
+    }
+    let b = normalize(base);
+    let p = normalize(path);
+    p.len() >= b.len() && p[..b.len()] == b[..]
+}
+
 fn install_zip_pkg(
     pkg: &std::path::Path,
     m: &Value,
@@ -642,33 +741,7 @@ fn install_zip_pkg(
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let f = std::fs::File::open(pkg).map_err(|e| e.to_string())?;
     let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
-    for i in 0..z.len() {
-        let mut entry = z.by_index(i).map_err(|e| e.to_string())?;
-        let rel = match entry.enclosed_name() {
-            Some(p) => p.to_path_buf(),
-            None => continue,
-        };
-        let target = tmp.join(&rel);
-        if entry.is_dir() {
-            std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
-        } else {
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            let mut out = std::fs::File::create(&target).map_err(|e| e.to_string())?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
-            #[cfg(unix)]
-            {
-                if let Some(mode) = entry.unix_mode() {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(
-                        &target,
-                        std::fs::Permissions::from_mode(mode),
-                    );
-                }
-            }
-        }
-    }
+    extract_zip_archive(&mut z, &tmp)?;
     let entry = platform_entry(m);
     let exe_name = str_or(entry.get("exe_name").unwrap_or(&Value::Null), "chrome.exe");
     finish_install(&tmp, m, &exe_name)
@@ -1054,4 +1127,78 @@ mod tests {
         bad_size["platforms"]["macos-arm64"]["size"] = json!(0);
         assert_eq!(platform_entry_for(&bad_size, "macos-arm64"), json!({}));
     }
+    #[cfg(unix)]
+    #[test]
+    fn zip_symlinks_are_rebuilt_not_written_as_files() {
+        use std::io::Write;
+        // 仿 Chromium.app Framework 结构：实体文件 + Versions/Current
+        // 目录链接 + 顶层文件链接。
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut buf);
+            let file_opts = zip::write::SimpleFileOptions::default()
+                .unix_permissions(0o100755);
+            let link_opts = zip::write::SimpleFileOptions::default()
+                .unix_permissions(0o120777);
+            let fw = "Chromium.app/Contents/Frameworks/F.framework";
+            zw.start_file(format!("{}/Versions/150/F", fw), file_opts).unwrap();
+            zw.write_all(b"framework-binary").unwrap();
+            zw.add_symlink(format!("{}/Versions/Current", fw), "150", link_opts).unwrap();
+            zw.add_symlink(format!("{}/F", fw), "Versions/Current/F", link_opts).unwrap();
+            zw.start_file("Chromium.app/Contents/MacOS/Chromium", file_opts).unwrap();
+            zw.write_all(b"exe").unwrap();
+            zw.finish().unwrap();
+        }
+        let tmp = std::env::temp_dir().join(format!(
+            "ct-zip-link-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        buf.set_position(0);
+        let mut z = zip::ZipArchive::new(buf).unwrap();
+        extract_zip_archive(&mut z, &tmp).unwrap();
+        let fw = tmp.join("Chromium.app/Contents/Frameworks/F.framework");
+        // 链接是真链接、目标正确、穿链接能读到实体内容。
+        assert!(std::fs::symlink_metadata(fw.join("Versions/Current"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(
+            std::fs::read_link(fw.join("Versions/Current")).unwrap(),
+            std::path::PathBuf::from("150")
+        );
+        assert!(std::fs::symlink_metadata(fw.join("F"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(std::fs::read(fw.join("F")).unwrap(), b"framework-binary");
+        assert_eq!(
+            std::fs::read(tmp.join("Chromium.app/Contents/MacOS/Chromium")).unwrap(),
+            b"exe"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        // 指向包外的链接：明确拒绝，不写出逃逸链接。
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut buf);
+            let link_opts = zip::write::SimpleFileOptions::default()
+                .unix_permissions(0o120777);
+            zw.add_symlink("evil", "../../etc", link_opts).unwrap();
+            zw.finish().unwrap();
+        }
+        let tmp2 = std::env::temp_dir().join(format!(
+            "ct-zip-link-test2-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp2);
+        std::fs::create_dir_all(&tmp2).unwrap();
+        buf.set_position(0);
+        let mut z = zip::ZipArchive::new(buf).unwrap();
+        assert!(extract_zip_archive(&mut z, &tmp2).is_err());
+        assert!(std::fs::symlink_metadata(tmp2.join("evil")).is_err());
+        let _ = std::fs::remove_dir_all(&tmp2);
+    }
+
 }
