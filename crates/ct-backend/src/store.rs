@@ -183,7 +183,9 @@ fn defaults() -> Map<String, Value> {
     ins("cpu_cores", json!(0));
     // GPU 规则档：存量环境无此字段，默认 148 保持原硬件身份；新建环境记 150
     ins("gpu_rule", json!(148));
-    ins("gpu_accel", json!("default"));
+    // 新建环境默认硬件加速：软件渲染（SwiftShader）会被检测站判为虚拟机；
+    // 存量环境在 update_tap 里保留原值，不随默认值变化。
+    ins("gpu_accel", json!("on"));
     ins("dnt", json!("default"));
     ins("webrtc_policy", json!("default"));
     ins("lang_follow", json!(true));
@@ -761,6 +763,16 @@ pub fn update_tap(tap_id: &str, data: &Map<String, Value>) -> Result<Value, (u16
     for (k, v) in data.iter() {
         merged.insert(k.clone(), v.clone());
     }
+    // 新建默认值已改为硬件加速，但存量环境身份不动：旧记录缺字段/杂值
+    // 原本等同软件渲染，编辑时未显式改 gpu_accel 就保留该语义。
+    if !data.contains_key("gpu_accel")
+        && !matches!(
+            stored.get("gpu_accel").and_then(|v| v.as_str()),
+            Some("default") | Some("on") | Some("off")
+        )
+    {
+        merged.insert("gpu_accel".into(), json!("default"));
+    }
     merged.insert("id".into(), json!(tap_id));
     for k in ["proxy_port", "created_at", "num"] {
         if let Some(v) = stored.get(k) {
@@ -927,6 +939,44 @@ mod tests {
         edit.insert("note".into(), json!("x"));
         let updated = update_tap(&id, &edit).unwrap();
         assert_eq!(updated.get("gpu_rule"), Some(&json!(148)));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn gpu_accel_new_default_on_existing_preserved() {
+        let _home_guard = HOME_LOCK.lock().unwrap();
+        let home = std::env::temp_dir().join(format!("ct-test-gpu-accel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::env::set_var("CILANTROTAB_HOME", &home);
+
+        // 新建未显式传 gpu_accel -> 硬件加速
+        let mut data = Map::new();
+        data.insert("name".into(), json!("new-env"));
+        let tap = create_tap(&data).unwrap();
+        assert_eq!(tap.get("gpu_accel"), Some(&json!("on")));
+
+        // 存量显式软件渲染，编辑其它字段不被新默认值改掉
+        let mut data2 = Map::new();
+        data2.insert("name".into(), json!("existing-env"));
+        data2.insert("gpu_accel".into(), json!("default"));
+        let tap2 = create_tap(&data2).unwrap();
+        let id2 = tap2.get("id").unwrap().as_str().unwrap().to_string();
+        let mut edit = Map::new();
+        edit.insert("note".into(), json!("x"));
+        let updated = update_tap(&id2, &edit).unwrap();
+        assert_eq!(updated.get("gpu_accel"), Some(&json!("default")));
+
+        // 更旧的存量记录缺 gpu_accel 字段，原本等同软件渲染，编辑后仍保留
+        let mut taps = load_raw();
+        for tap in taps.iter_mut() {
+            if tap.get("id").and_then(|v| v.as_str()) == Some(id2.as_str()) {
+                tap.as_object_mut().unwrap().remove("gpu_accel");
+            }
+        }
+        save_raw(&taps);
+        let updated = update_tap(&id2, &edit).unwrap();
+        assert_eq!(updated.get("gpu_accel"), Some(&json!("default")));
+
         let _ = std::fs::remove_dir_all(&home);
     }
 

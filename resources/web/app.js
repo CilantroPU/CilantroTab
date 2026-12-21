@@ -1160,7 +1160,7 @@ function openEditor(tap) {
   segSet("seg_cpu", cores > 0 ? "custom" : "auto");
   $("#f_cpu_cores").value = cores > 0 ? String(cores) : "8";
   $("#f_cpu_cores").classList.toggle("hidden", cores <= 0);
-  segSet("seg_gpu", tap && tap.gpu_accel === "on" ? "on" : "default");
+  segSet("seg_gpu", !tap || tap.gpu_accel === "on" ? "on" : "default");
   $("#f_dnt_sw").checked = !!(tap && tap.dnt === "on");
   segSet("seg_webrtc", tap ? (tap.webrtc_policy || "default") : "default");
   $("#f_cdp_sw").checked = !!(tap && tap.cdp_enabled);
