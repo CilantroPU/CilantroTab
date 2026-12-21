@@ -79,6 +79,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
           gh release view "v$env:VERSION" *> $null; if ($LASTEXITCODE -ne 0) { gh release create "v$env:VERSION" --draft --title "v$env:VERSION" --notes-file ".github/release-notes-v$env:VERSION.md"; $global:LASTEXITCODE = 0 }
           gh release upload "v$env:VERSION" "artifacts/CilantroTab-v$env:VERSION-windows-amd64-setup.exe" "artifacts/CilantroTab-v$env:VERSION-windows-amd64-portable.zip" --clobber
