@@ -1201,4 +1201,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp2);
     }
 
+    #[test]
+    fn bundled_manifest_entries_are_complete_or_pending() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/kernel.json");
+        let m: Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(validate_manifest(&m));
+        // 已发布的 Windows/Linux 条目必须可下载。
+        for key in ["windows", "linux"] {
+            assert_ne!(platform_entry_for(&m, key), json!({}), "key={}", key);
+        }
+        // Mac 双架构条目：要么 pending 占位（明确不可用），
+        // 要么已填实（可下载），不允许半填状态对外。
+        for key in ["macos-arm64", "macos-x64"] {
+            let e = &m["platforms"][key];
+            assert!(e.is_object(), "key={}", key);
+            if truthy(e.get("pending").unwrap_or(&Value::Null)) {
+                assert_eq!(platform_entry_for(&m, key), json!({}), "key={}", key);
+            } else {
+                assert_ne!(platform_entry_for(&m, key), json!({}), "key={}", key);
+            }
+        }
+        // 旧单键 macos 条目已删除，不再保留。
+        assert!(m["platforms"].get("macos").is_none());
+    }
+
 }
