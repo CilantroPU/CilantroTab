@@ -4,8 +4,8 @@ name: build-macos
 # build-linux 同模式），说明取仓内 .github/release-notes-v<版本>.md。
 # 不挂 push main：macOS runner 槽位有限，只在发版标签与手动触发时跑。
 on:
-  push:
-    tags: ['v*']
+  # Mac 内核双架构就绪前只手动触发，避免发版标签挂上未就绪的 Mac 包；
+  # 就绪后恢复 push tags: ['v*']。
   workflow_dispatch:
 
 permissions:
