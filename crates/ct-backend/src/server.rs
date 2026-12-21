@@ -919,8 +919,8 @@ fn updates_view(st: &AppState) -> Value {
             } else {
                 Value::Null
             },
-            // macOS 已停止维护：不提示客户端更新（发布页无 Mac 包）。
-            "available": ap.is_object() && !cfg!(target_os = "macos"),
+            // 候选已由 latest_app 校验带本平台资产，无本平台包不进候选。
+            "available": ap.is_object(),
             "url": if ap.is_object() {
                 str_or(ap.get("url").unwrap_or(&Value::Null), "")
             } else {
@@ -953,15 +953,12 @@ fn start_update_check(st: &Arc<AppState>) {
                     .insert("chromium".into(), info);
             }
         }
-        // macOS 已停止维护：跳过客户端更新检测，不显示「可更新」。
-        if !cfg!(target_os = "macos") {
-            if let Some(info) = updates::latest_app() {
-                if updates::is_newer(
-                    &str_or(info.get("version").unwrap_or(&Value::Null), ""),
-                    updates::VERSION,
-                ) {
-                    me.candidates.lock().unwrap().insert("app".into(), info);
-                }
+        if let Some(info) = updates::latest_app() {
+            if updates::is_newer(
+                &str_or(info.get("version").unwrap_or(&Value::Null), ""),
+                updates::VERSION,
+            ) {
+                me.candidates.lock().unwrap().insert("app".into(), info);
             }
         }
         if let Some(info) = updates::latest_singbox() {

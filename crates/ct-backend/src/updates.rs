@@ -164,16 +164,48 @@ pub fn latest_singbox() -> Option<Value> {
     })
 }
 
+/// 本平台客户端资产名后缀（Release 资产命名规则）：任一命中即
+/// 该 Release 有本平台可下载的包。macOS 双架构分开认，arm64 的
+/// 包不能让 Intel 用户收到「可更新」。
+pub fn app_asset_suffixes_for(kernel_key: &str) -> &'static [&'static str] {
+    match kernel_key {
+        "windows" => &["-windows-amd64-setup.exe", "-windows-amd64-portable.zip"],
+        "macos-arm64" => &["-macos-arm64.dmg"],
+        "macos-x64" => &["-macos-x64.dmg"],
+        _ => &["-linux-amd64.tar.gz"],
+    }
+}
+
+fn release_has_platform_asset(release: &Value, kernel_key: &str) -> bool {
+    let suffixes = app_asset_suffixes_for(kernel_key);
+    match release.get("assets").and_then(|v| v.as_array()) {
+        Some(assets) => assets.iter().any(|a| {
+            let name = str_or(a.get("name").unwrap_or(&Value::Null), "");
+            suffixes.iter().any(|s| name.ends_with(s))
+        }),
+        None => false,
+    }
+}
+
 /// 从 releases 列表里挑客户端最新版：只认 v 开头（v 后跟数字）的标签，
 /// 跳过 draft / prerelease；内核包等非 v 标签的 Release 不会触发假
-/// 「可更新」。取版本号最大者，不依赖列表顺序。
+/// 「可更新」。还须带本平台资产——某版没挂本平台包（或资产还在
+/// 上传中）时不提示，退而取带本平台包的最新版。取版本号最大者，
+/// 不依赖列表顺序。
 pub fn pick_app_release(releases: &Value) -> Option<Value> {
+    pick_app_release_for(releases, paths::kernel_platform_key())
+}
+
+pub fn pick_app_release_for(releases: &Value, kernel_key: &str) -> Option<Value> {
     let list = releases.as_array()?;
     let mut best: Option<Value> = None;
     for rel in list {
         if truthy(rel.get("draft").unwrap_or(&Value::Null))
             || truthy(rel.get("prerelease").unwrap_or(&Value::Null))
         {
+            continue;
+        }
+        if !release_has_platform_asset(rel, kernel_key) {
             continue;
         }
         let tag = str_or(rel.get("tag_name").unwrap_or(&Value::Null), "");
@@ -475,20 +507,70 @@ mod tests {
 
     #[test]
     fn app_release_only_accepts_v_tags() {
+        // 本平台资产名（后缀随平台变），夹具按本机平台组装。
+        let suffix = app_asset_suffixes_for(paths::kernel_platform_key())[0];
+        let asset = |v: &str| json!([{ "name": format!("CilantroTab-v{}{}", v, suffix) }]);
         let rels = json!([
-            { "tag_name": "kernel-150.0.7871.186", "html_url": "https://example.com/k" },
-            { "tag_name": "v1.1.3", "html_url": "https://example.com/113" },
-            { "tag_name": "v1.1.4", "html_url": "https://example.com/114", "draft": true },
-            { "tag_name": "v9.9.9", "html_url": "https://example.com/pre", "prerelease": true },
-            { "tag_name": "150.0.7871.186", "html_url": "https://example.com/bare" }
+            { "tag_name": "kernel-150.0.7871.186", "html_url": "https://example.com/k",
+              "assets": asset("9.9.9") },
+            { "tag_name": "v1.1.3", "html_url": "https://example.com/113",
+              "assets": asset("1.1.3") },
+            { "tag_name": "v1.1.4", "html_url": "https://example.com/114", "draft": true,
+              "assets": asset("1.1.4") },
+            { "tag_name": "v9.9.9", "html_url": "https://example.com/pre", "prerelease": true,
+              "assets": asset("9.9.9") },
+            { "tag_name": "150.0.7871.186", "html_url": "https://example.com/bare",
+              "assets": asset("9.9.9") }
         ]);
         let picked = pick_app_release(&rels).unwrap();
         assert_eq!(picked.get("version").unwrap(), "1.1.3");
         assert_eq!(picked.get("url").unwrap(), "https://example.com/113");
         // 只有非 v 标签时无候选。
         assert!(pick_app_release(&json!([
-            { "tag_name": "kernel-150", "html_url": "https://example.com/k" }
+            { "tag_name": "kernel-150", "html_url": "https://example.com/k",
+              "assets": asset("9.9.9") }
         ]))
         .is_none());
+    }
+
+    #[test]
+    fn app_release_requires_own_platform_asset() {
+        let rel = |tag: &str, names: &[&str]| {
+            json!({
+                "tag_name": tag,
+                "html_url": format!("https://example.com/{}", tag),
+                "assets": names.iter().map(|n| json!({ "name": n })).collect::<Vec<_>>()
+            })
+        };
+        // v1.1.5 只有 Windows/Linux 包，v1.1.4 双架构 Mac 包齐。
+        let rels = json!([
+            rel("v1.1.5", &[
+                "CilantroTab-v1.1.5-windows-amd64-setup.exe",
+                "CilantroTab-v1.1.5-linux-amd64.tar.gz"
+            ]),
+            rel("v1.1.4", &[
+                "CilantroTab-v1.1.4-macos-arm64.dmg",
+                "CilantroTab-v1.1.4-macos-x64.dmg"
+            ])
+        ]);
+        // Mac 双架构：不被无 Mac 包的 v1.1.5 假提示，退取 v1.1.4。
+        for key in ["macos-arm64", "macos-x64"] {
+            let picked = pick_app_release_for(&rels, key).unwrap();
+            assert_eq!(picked.get("version").unwrap(), "1.1.4", "key={}", key);
+        }
+        // Windows/Linux 行为不回归：正常取 v1.1.5。
+        for key in ["windows", "linux"] {
+            let picked = pick_app_release_for(&rels, key).unwrap();
+            assert_eq!(picked.get("version").unwrap(), "1.1.5", "key={}", key);
+        }
+        // 只有 arm64 包时 Intel 不提示、arm64 提示（架构不串）。
+        let arm_only = json!([rel("v1.1.5", &["CilantroTab-v1.1.5-macos-arm64.dmg"])]);
+        assert!(pick_app_release_for(&arm_only, "macos-x64").is_none());
+        assert!(pick_app_release_for(&arm_only, "macos-arm64").is_some());
+        // Windows portable zip 单独存在也算有包；无 assets 字段不提示。
+        let portable = json!([rel("v1.1.5", &["CilantroTab-v1.1.5-windows-amd64-portable.zip"])]);
+        assert!(pick_app_release_for(&portable, "windows").is_some());
+        let no_assets = json!([{ "tag_name": "v1.1.5", "html_url": "https://example.com/x" }]);
+        assert!(pick_app_release_for(&no_assets, "windows").is_none());
     }
 }
