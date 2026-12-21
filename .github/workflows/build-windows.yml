@@ -15,6 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $conf = (Get-Content crates/ct-app/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+            if ($version -ne $conf) { throw "tag v$version does not match tauri.conf.json version $conf" }
+          } else { $version = $conf }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable
 
@@ -44,7 +55,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           $setup = Get-ChildItem -Path target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           if (-not $setup) { throw "NSIS setup exe not found" }
-          Copy-Item $setup.FullName "artifacts/CilantroTab-v1.1.4-windows-amd64-setup.exe"
+          Copy-Item $setup.FullName "artifacts/CilantroTab-v${{ steps.ver.outputs.version }}-windows-amd64-setup.exe"
           if (-not (Test-Path target/release/ct-app.exe)) { throw "ct-app.exe not found" }
           New-Item -ItemType Directory -Force -Path portable | Out-Null
           Copy-Item target/release/ct-app.exe portable/CilantroTab.exe
@@ -53,22 +64,22 @@ jobs:
           Copy-Item resources/kernel.json portable/kernel.json
           Copy-Item resources/persona_catalog.json portable/persona_catalog.json
           Copy-Item resources/persona_catalog_150.json portable/persona_catalog_150.json
-          Compress-Archive -Path portable/* -DestinationPath "artifacts/CilantroTab-v1.1.4-windows-amd64-portable.zip" -Force
+          Compress-Archive -Path portable/* -DestinationPath "artifacts/CilantroTab-v${{ steps.ver.outputs.version }}-windows-amd64-portable.zip" -Force
           Get-ChildItem artifacts
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CilantroTab-v1.1.4-windows-amd64
+          name: CilantroTab-v${{ steps.ver.outputs.version }}-windows-amd64
           path: artifacts/*
           if-no-files-found: error
 
-      - name: Attach to the v1.1.4 release and publish it (manual runs only)
+      - name: Attach to the release and publish it
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v1.1.4 *> $null; if ($LASTEXITCODE -ne 0) { gh release create v1.1.4 --draft --title v1.1.4 --notes-file .github/release-notes-v1.1.4.md; $global:LASTEXITCODE = 0 }
-          gh release upload v1.1.4 "artifacts/CilantroTab-v1.1.4-windows-amd64-setup.exe" "artifacts/CilantroTab-v1.1.4-windows-amd64-portable.zip" --clobber
-          gh release edit v1.1.4 --draft=false --latest
+          gh release view "v$env:VERSION" *> $null; if ($LASTEXITCODE -ne 0) { gh release create "v$env:VERSION" --draft --title "v$env:VERSION" --notes-file ".github/release-notes-v$env:VERSION.md"; $global:LASTEXITCODE = 0 }
+          gh release upload "v$env:VERSION" "artifacts/CilantroTab-v$env:VERSION-windows-amd64-setup.exe" "artifacts/CilantroTab-v$env:VERSION-windows-amd64-portable.zip" --clobber
+          gh release edit "v$env:VERSION" --draft=false --latest

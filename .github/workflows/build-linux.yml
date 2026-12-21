@@ -1,7 +1,7 @@
 name: build-linux
 
 # 仅手动触发：Linux 便携包（tar.gz）单独构建；手动运行时把产物
-# 直接补挂到 v1.1.4 Release（与 Windows 包同名规则）。
+# 直接补挂到对应版本 Release（与 Windows 包同名规则）。
 on:
   push:
     tags: ['v*']
@@ -15,6 +15,22 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          set -euo pipefail
+          conf_version=$(python3 -c "import json; print(json.load(open('crates/ct-app/tauri.conf.json'))['version'])")
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            if [[ "$version" != "$conf_version" ]]; then
+              echo "tag v$version does not match tauri.conf.json version $conf_version" >&2
+              exit 1
+            fi
+          else
+            version="$conf_version"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -52,19 +68,21 @@ jobs:
           cp resources/persona_catalog.json portable/persona_catalog.json
           cp resources/persona_catalog_150.json portable/persona_catalog_150.json
           mkdir -p artifacts
-          tar -czf "artifacts/CilantroTab-v1.1.4-linux-amd64.tar.gz" -C portable .
+          tar -czf "artifacts/CilantroTab-v${{ steps.ver.outputs.version }}-linux-amd64.tar.gz" -C portable .
           ls -la artifacts
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CilantroTab-v1.1.4-linux-amd64
+          name: CilantroTab-v${{ steps.ver.outputs.version }}-linux-amd64
           path: artifacts/*
           if-no-files-found: error
 
-      - name: Attach the tarball to the v1.1.4 release
+      - name: Attach the tarball to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          gh release view v1.1.4 >/dev/null 2>&1 || gh release create v1.1.4 --draft --title v1.1.4 --notes-file .github/release-notes-v1.1.4.md || gh release view v1.1.4 >/dev/null
-          gh release upload v1.1.4 "artifacts/CilantroTab-v1.1.4-linux-amd64.tar.gz" --clobber
+          gh release view "v$VERSION" >/dev/null 2>&1 || gh release create "v$VERSION" --draft --title "v$VERSION" --notes-file ".github/release-notes-v$VERSION.md" || gh release view "v$VERSION" >/dev/null
+          gh release upload "v$VERSION" "artifacts/CilantroTab-v$VERSION-linux-amd64.tar.gz" --clobber
