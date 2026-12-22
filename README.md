@@ -132,14 +132,15 @@ tauri build
 
 Output: the NSIS installer and the app exe under `target\release\bundle\`. For a portable copy, place `resources\web`, `resources\kernel.json` and `resources\persona_catalog.json` next to the exe and add an empty `portable.txt`.
 
-**macOS** — Apple Silicon and Intel are both supported, with a separate `.dmg` per architecture (`macos-arm64` for Apple Silicon, `macos-x64` for Intel). Building from source also needs the Xcode Command Line Tools (`xcode-select --install`); each architecture builds natively:
+~~**macOS** — Apple Silicon and Intel are both supported, with a separate `.dmg` per architecture (`macos-arm64` for Apple Silicon, `macos-x64` for Intel). Building from source also needs the Xcode Command Line Tools (`xcode-select --install`); each architecture builds natively:~~
 
-```
-cd crates/ct-app
-tauri build
-```
+~~cd crates/ct-app~~
 
-Output: the app and a `.dmg` under `target/release/bundle/`. The fingerprint kernel matching your architecture is downloaded on first run (SHA256-verified); a kernel package can also be imported manually at any time.
+~~tauri build~~
+
+~~Output: the app and a `.dmg` under `target/release/bundle/`. The fingerprint kernel matching your architecture is downloaded on first run (SHA256-verified); a kernel package can also be imported manually at any time.~~
+
+macOS will move to a separate branch later, supporting both Apple Silicon and Intel.
 
 **Linux** — on Debian/Ubuntu, install the Tauri system libraries first:
 
@@ -151,7 +152,7 @@ tauri build
 
 Add `--no-bundle` to build just the binary, then assemble a portable copy the same way as on Windows.
 
-**GitHub Actions**: the official Windows, Linux and macOS builds can also be run manually from the Actions tab (`build-windows` / `build-linux` / `build-macos`); a manual Windows run attaches its output to the matching release.
+**GitHub Actions**: the official Windows, Linux ~~and macOS~~ builds can also be run manually from the Actions tab (`build-windows` / `build-linux` ~~ / `build-macos`~~); a manual Windows run attaches its output to the matching release.
 
 > Builds are unsigned; Windows SmartScreen may warn on first run — choose "More info → Run anyway". On macOS, open the app the first time with right-click → Open; on macOS 15 and later, if Gatekeeper still blocks it, go to System Settings → Privacy & Security and choose "Open Anyway".
 
