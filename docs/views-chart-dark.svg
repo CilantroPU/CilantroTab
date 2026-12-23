@@ -2,16 +2,16 @@
 <rect width="820" height="440" fill="#0d1117"/>
 <text x="410" y="26" fill="#e6edf3" font-size="16" font-weight="600" text-anchor="middle" font-family="sans-serif">Repository Views</text>
 <line x1="64" y1="384" x2="800" y2="384" stroke="#21262d"/><text x="56" y="388" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">0</text>
-<line x1="64" y1="299" x2="800" y2="299" stroke="#21262d"/><text x="56" y="303" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">210</text>
-<line x1="64" y1="214" x2="800" y2="214" stroke="#21262d"/><text x="56" y="218" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">421</text>
-<line x1="64" y1="129" x2="800" y2="129" stroke="#21262d"/><text x="56" y="133" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">631</text>
-<line x1="64" y1="44" x2="800" y2="44" stroke="#21262d"/><text x="56" y="48" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">841</text>
-<path d="M64.0,384.0 L64.0,384.0 L87.0,384.0 L110.0,384.0 L133.0,384.0 L156.0,384.0 L179.0,384.0 L202.0,384.0 L225.0,384.0 L248.0,384.0 L271.0,384.0 L294.0,384.0 L317.0,384.0 L340.0,384.0 L363.0,359.8 L386.0,318.9 L409.0,285.4 L432.0,255.9 L455.0,250.2 L478.0,224.0 L501.0,194.9 L524.0,165.8 L547.0,153.6 L570.0,137.9 L593.0,136.7 L616.0,130.6 L639.0,130.2 L662.0,122.1 L685.0,112.8 L708.0,110.0 L731.0,95.5 L754.0,87.4 L777.0,82.5 L800.0,69.2 L800.0,384 L64.0,384 Z" fill="#2fd67c" opacity="0.12"/>
-<polyline points="64.0,384.0 87.0,384.0 110.0,384.0 133.0,384.0 156.0,384.0 179.0,384.0 202.0,384.0 225.0,384.0 248.0,384.0 271.0,384.0 294.0,384.0 317.0,384.0 340.0,384.0 363.0,359.8 386.0,318.9 409.0,285.4 432.0,255.9 455.0,250.2 478.0,224.0 501.0,194.9 524.0,165.8 547.0,153.6 570.0,137.9 593.0,136.7 616.0,130.6 639.0,130.2 662.0,122.1 685.0,112.8 708.0,110.0 731.0,95.5 754.0,87.4 777.0,82.5 800.0,69.2" fill="none" stroke="#2fd67c" stroke-width="2.2"/>
+<line x1="64" y1="299" x2="800" y2="299" stroke="#21262d"/><text x="56" y="303" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">227</text>
+<line x1="64" y1="214" x2="800" y2="214" stroke="#21262d"/><text x="56" y="218" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">454</text>
+<line x1="64" y1="129" x2="800" y2="129" stroke="#21262d"/><text x="56" y="133" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">680</text>
+<line x1="64" y1="44" x2="800" y2="44" stroke="#21262d"/><text x="56" y="48" fill="#8b949e" font-size="11" text-anchor="end" font-family="sans-serif">907</text>
+<path d="M64.0,384.0 L64.0,384.0 L86.3,384.0 L108.6,384.0 L130.9,384.0 L153.2,384.0 L175.5,384.0 L197.8,384.0 L220.1,384.0 L242.4,384.0 L264.7,384.0 L287.0,384.0 L309.3,384.0 L331.6,384.0 L353.9,361.5 L376.2,323.7 L398.5,292.6 L420.8,265.2 L443.2,259.9 L465.5,235.6 L487.8,208.6 L510.1,181.6 L532.4,170.4 L554.7,155.8 L577.0,154.6 L599.3,149.0 L621.6,148.6 L643.9,141.1 L666.2,132.5 L688.5,129.9 L710.8,116.4 L733.1,108.9 L755.4,104.4 L777.7,92.0 L800.0,69.2 L800.0,384 L64.0,384 Z" fill="#2fd67c" opacity="0.12"/>
+<polyline points="64.0,384.0 86.3,384.0 108.6,384.0 130.9,384.0 153.2,384.0 175.5,384.0 197.8,384.0 220.1,384.0 242.4,384.0 264.7,384.0 287.0,384.0 309.3,384.0 331.6,384.0 353.9,361.5 376.2,323.7 398.5,292.6 420.8,265.2 443.2,259.9 465.5,235.6 487.8,208.6 510.1,181.6 532.4,170.4 554.7,155.8 577.0,154.6 599.3,149.0 621.6,148.6 643.9,141.1 666.2,132.5 688.5,129.9 710.8,116.4 733.1,108.9 755.4,104.4 777.7,92.0 800.0,69.2" fill="none" stroke="#2fd67c" stroke-width="2.2"/>
 <text x="64" y="406" fill="#8b949e" font-size="11" text-anchor="middle" font-family="sans-serif">11/2026</text>
-<text x="340" y="406" fill="#8b949e" font-size="11" text-anchor="middle" font-family="sans-serif">12/2026</text>
+<text x="332" y="406" fill="#8b949e" font-size="11" text-anchor="middle" font-family="sans-serif">12/2026</text>
 <line x1="64" y1="44" x2="64" y2="384" stroke="#30363d"/>
 <line x1="64" y1="384" x2="800" y2="384" stroke="#30363d"/>
 <text x="16" y="214.0" fill="#8b949e" font-size="11" font-family="sans-serif" transform="rotate(-90 16 214.0)" text-anchor="middle">Total views</text>
-<text x="800" y="428" fill="#2fd67c" font-size="11" font-family="sans-serif" text-anchor="end">total 779 · today 33</text>
+<text x="800" y="428" fill="#2fd67c" font-size="11" font-family="sans-serif" text-anchor="end">total 840 · today 61</text>
 </svg>
