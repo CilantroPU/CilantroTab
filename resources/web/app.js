@@ -120,7 +120,9 @@ function fmtSpeed(bps) {
 
 /* 自绘确认弹窗（与主界面同风格）：showConfirm({title, body, okText, cancelText}) -> Promise<boolean> */
 let _cfResolve = null;
-function showConfirm({ title, body, okText, cancelText, danger, hideCancel }) {
+function showConfirm({ title, body, okText, cancelText, danger, hideCancel, trayText }) {
+  // 保留已经打开的确认框，避免关闭操作覆盖未完成的用户选择。
+  if (_cfResolve) return Promise.resolve(false);
   $("#cfTitle").textContent = title;
   $("#cfBody").textContent = body;
   const okBtn = $("#cfOk");
@@ -130,6 +132,9 @@ function showConfirm({ title, body, okText, cancelText, danger, hideCancel }) {
   const cfCancel = $("#cfCancel");
   cfCancel.textContent = cancelText || t("cancel");
   cfCancel.style.display = hideCancel ? "none" : "";
+  const cfTray = $("#cfTray");
+  cfTray.textContent = trayText || "";
+  cfTray.classList.toggle("hidden", !trayText);
   $("#confirmModal").classList.remove("hidden");
   return new Promise((resolve) => { _cfResolve = resolve; });
 }
@@ -139,6 +144,7 @@ function _cfDone(v) {
 }
 $("#cfOk").addEventListener("click", () => _cfDone(true));
 $("#cfCancel").addEventListener("click", () => _cfDone(false));
+$("#cfTray").addEventListener("click", () => _cfDone("tray"));
 $("#confirmModal").addEventListener("click", (e) => { if (e.target.id === "confirmModal") _cfDone(false); });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && _cfResolve) _cfDone(false);
@@ -1523,24 +1529,54 @@ $("#apiDocsLink").addEventListener("click", async () => {
 
 /* ---------------- 关闭确认（点关闭永远先弹窗） ---------------- */
 let _closing = false;
+async function runningTapsForQuit() {
+  try {
+    const all = await api("/api/taps");
+    return all.filter(e => e.running);
+  } catch (e) {
+    return taps.filter(e => e.running);
+  }
+}
+async function confirmAndQuit() {
+  const running = await runningTapsForQuit();
+  let ok;
+  if (running.length) {
+    const list = running.map(e => "· #" + (e.num || "?") + " " + e.name).join("\n");
+    ok = await showConfirm({ title: t("quitTitle"), body: t("quitRunBody", { n: running.length, list: list }), okText: t("quitOk"), danger: true });
+  } else {
+    ok = await showConfirm({ title: t("quitTitle"), body: t("quitNoneBody"), okText: t("quitOk"), danger: true });
+  }
+  if (!ok) return;
+  const a = (window.pywebview && window.pywebview.api) || null;
+  if (a && a.quit_app) { a.quit_app(); return; }
+  if (a && a.close) { a.close(); return; }
+  window.close();
+}
+window.ctRequestQuit = async function () {
+  if (_closing) return;
+  _closing = true;
+  try { await confirmAndQuit(); } finally { _closing = false; }
+};
 async function ctRequestClose() {
   if (_closing) return;
   _closing = true;
   try {
-    let running = [];
-    try {
-      const all = await api("/api/taps");
-      running = all.filter(e => e.running);
-    } catch (e) { running = taps.filter(e => e.running); }
-    let ok;
-    if (running.length) {
-      const list = running.map(e => "· #" + (e.num || "?") + " " + e.name).join("\n");
-      ok = await showConfirm({ title: t("quitTitle"), body: t("quitRunBody", { n: running.length, list: list }), okText: t("quitOk"), danger: true });
-    } else {
-      ok = await showConfirm({ title: t("quitTitle"), body: t("quitNoneBody"), okText: t("quitOk"), danger: true });
-    }
-    if (!ok) return;
     const a = (window.pywebview && window.pywebview.api) || null;
+    const traySupported = !!(a && a.supports_tray && await a.supports_tray());
+    if (!traySupported) {
+      await confirmAndQuit();
+      return;
+    }
+    const running = await runningTapsForQuit();
+    const body = running.length
+      ? t("closeChoiceRunningBody", { n: running.length, list: running.map(e => "· #" + (e.num || "?") + " " + e.name).join("\n") })
+      : t("closeChoiceBody");
+    const choice = await showConfirm({ title: t("closeChoiceTitle"), body, okText: t("quitOk"), cancelText: t("cancel"), trayText: t("minimizeToTray"), danger: true });
+    if (choice === "tray") {
+      if (a && a.hide_to_tray) { a.hide_to_tray(); return; }
+      return;
+    }
+    if (!choice) return;
     if (a && a.quit_app) { a.quit_app(); return; }
     if (a && a.close) { a.close(); return; }
     window.close();

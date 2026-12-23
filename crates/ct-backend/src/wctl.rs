@@ -12,6 +12,8 @@
 pub trait WindowControl: Send + Sync {
     /// 最小化主窗口。
     fn minimize(&self);
+    /// 隐藏主窗口到系统托盘。
+    fn hide_to_tray(&self);
     /// 切换最大化/还原，返回切换后的最大化状态（页面据此同步按钮图标，
     /// 对齐现版 _WindowApi.toggle_maximize 的返回值）。
     fn toggle_maximize(&self) -> bool;

@@ -33,6 +33,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::webview::PageLoadEvent;
+#[cfg(target_os = "windows")]
+use tauri::menu::{Menu, MenuItem};
+#[cfg(target_os = "windows")]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
@@ -66,6 +70,8 @@ const SHIM: &str = r##"
   }
   var api = {
     minimize: function () { call("minimize"); },
+    hide_to_tray: function () { call("hide_to_tray"); },
+    supports_tray: function () { return call("supports_tray").then(function (d) { return !!(d && d.available); }); },
     toggle_maximize: function () { return call("toggle_maximize"); },
     close: function () { call("close"); },
     quit_app: function () { call("quit"); },
@@ -122,6 +128,15 @@ impl TauriWindowControl {
 impl ct_backend::wctl::WindowControl for TauriWindowControl {
     fn minimize(&self) {
         if let Some(w) = self.win() {
+            let _ = w.minimize();
+        }
+    }
+
+    fn hide_to_tray(&self) {
+        if let Some(w) = self.win() {
+            #[cfg(target_os = "windows")]
+            let _ = w.hide();
+            #[cfg(not(target_os = "windows"))]
             let _ = w.minimize();
         }
     }
@@ -302,6 +317,52 @@ fn main() {
         })
         .setup(move |app| {
             let handle = app.handle().clone();
+            #[cfg(target_os = "windows")]
+            {
+                let show = MenuItem::with_id(app, "show", "打开 CilantroTab", true, None::<&str>)?;
+                let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+                let menu = Menu::with_items(app, &[&show, &quit])?;
+                let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| {
+                        if let Some(w) = app.get_webview_window("main") {
+                            match event.id.as_ref() {
+                                "show" => {
+                                    let _ = w.show();
+                                    let _ = w.unminimize();
+                                    let _ = w.set_focus();
+                                }
+                                "quit" => {
+                                    let _ = w.show();
+                                    let _ = w.unminimize();
+                                    let _ = w.set_focus();
+                                    let _ = w.eval("window.ctRequestQuit && window.ctRequestQuit()");
+                                }
+                                _ => {}
+                            }
+                        }
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            let app = tray.app_handle();
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.unminimize();
+                                let _ = w.set_focus();
+                            }
+                        }
+                    });
+                if let Some(icon) = app.default_window_icon().cloned() {
+                    tray_builder = tray_builder.icon(icon);
+                }
+                app.manage(tray_builder.build(app)?);
+            }
             // 后端同进程准备：建目录/补凭证 → 注册窗口控制 → 起服务
             let st = ct_backend::prepare(port);
             let internal = ct_backend::settings::load_api_settings().internal;
