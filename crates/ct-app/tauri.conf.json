@@ -19,6 +19,21 @@
       "icons/icon.ico"
     ],
     "macOS": {
+      "dmg": {
+        "appPosition": {
+          "x": 180,
+          "y": 200
+        },
+        "applicationFolderPosition": {
+          "x": 480,
+          "y": 200
+        },
+        "background": "icons/dmg-background.png",
+        "windowSize": {
+          "height": 400,
+          "width": 660
+        }
+      },
       "minimumSystemVersion": "12.0"
     },
     "resources": {
