@@ -713,6 +713,22 @@ pub fn create_tap(data: &Map<String, Value>) -> Result<Value, (u16, String)> {
                 "since": crate::util::now_ts(),
             }),
         }
+    } else if auto_seed
+        && tap_obj.get("platform").and_then(|v| v.as_str()) == Some("macos")
+        && int_field(tap_obj.get("cpu_cores").unwrap_or(&Value::Null)) == 0
+    {
+        // Mac 槽位分配：种子奇偶定 GPU 档、cpu_cores 覆盖定现实核数，
+        // 量测后查重撞了换同档种子（server::measure_one 认 mac-slot）。
+        // 手填种子/核数的不走这里，存量环境不动。
+        let (seed, cores) = persona::allocate_mac(&taps, persona::host_mac_pool());
+        tap.as_object_mut().unwrap().insert("seed".into(), json!(seed));
+        tap.as_object_mut()
+            .unwrap()
+            .insert("cpu_cores".into(), json!(cores));
+        json!({
+            "status": "checking", "source": "mac-slot",
+            "since": crate::util::now_ts(),
+        })
     } else {
         json!({
             "status": "checking",
@@ -910,6 +926,35 @@ pub fn set_persona(tap_id: &str, rec: Option<Value>) {
             return;
         }
     }
+}
+
+/// 量测查重换种子（Mac 槽位分配专用）：仅当记录仍是量测开始时那颗
+/// 种子、仍 checking 且 source=mac-slot 才换，防与用户编辑竞态——
+/// 用户改过 seed/cpu_cores/platform 后 persona 已变 edited，不会命中。
+/// 返回是否换成。
+pub fn reseed_tap(tap_id: &str, expect_seed: i64, new_seed: i64) -> bool {
+    let _g = LOCK.lock().unwrap();
+    let mut taps = load_raw();
+    for e in taps.iter_mut() {
+        if e.get("id").and_then(|v| v.as_str()) != Some(tap_id) {
+            continue;
+        }
+        let o = e.as_object_mut().unwrap();
+        let p = o.get("persona").and_then(|v| v.as_object());
+        let ok = int_field(o.get("seed").unwrap_or(&Value::Null)) == expect_seed
+            && p.map(|p| {
+                p.get("status").and_then(|v| v.as_str()) == Some("checking")
+                    && p.get("source").and_then(|v| v.as_str()) == Some("mac-slot")
+            })
+            .unwrap_or(false);
+        if !ok {
+            return false;
+        }
+        o.insert("seed".into(), json!(new_seed));
+        save_raw(&taps);
+        return true;
+    }
+    false
 }
 
 /// 环境档案目录（不存在则创建），与现版 store.profile_dir 一致。
@@ -1162,5 +1207,69 @@ mod tests {
         let env = locale_env(&m);
         assert!(env.contains(&("LANG".to_string(), "de.UTF-8".to_string())));
         assert!(env.contains(&("LANGUAGE".to_string(), "de".to_string())));
+    }
+
+    #[test]
+    fn macos_create_uses_slot_allocation_manual_untouched() {
+        let _home_guard = HOME_LOCK.lock().unwrap();
+        let home = std::env::temp_dir().join(format!("ct-test-mac-slot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::env::set_var("CILANTROTAB_HOME", &home);
+        let pool = persona::host_mac_pool();
+        let slots = persona::mac_slots(pool);
+
+        // 自动种子 + 未手填核数：走槽位分配，连建槽位不重、核数现实值
+        let mut got = std::collections::HashSet::new();
+        let mut first_id = String::new();
+        let mut first_seed = 0i64;
+        for i in 0..slots.len() {
+            let mut data = Map::new();
+            data.insert("name".into(), json!(format!("mac-{i}")));
+            data.insert("platform".into(), json!("macos"));
+            let tap = create_tap(&data).unwrap();
+            let seed = tap.get("seed").unwrap().as_i64().unwrap();
+            let cores = tap.get("cpu_cores").unwrap().as_i64().unwrap();
+            assert!(slots.contains(&(seed % 2, cores)), "slot {seed} {cores}");
+            assert!(got.insert((seed % 2, cores)), "slot reused while free");
+            assert_eq!(tap["persona"]["source"], "mac-slot");
+            assert_eq!(tap["persona"]["status"], "checking");
+            if i == 0 {
+                first_id = tap.get("id").unwrap().as_str().unwrap().to_string();
+                first_seed = seed;
+            }
+        }
+
+        // 手填种子：不动种子/核数，不走槽位
+        let mut data = Map::new();
+        data.insert("name".into(), json!("mac-manual-seed"));
+        data.insert("platform".into(), json!("macos"));
+        data.insert("seed".into(), json!(12345678));
+        let tap = create_tap(&data).unwrap();
+        assert_eq!(tap.get("seed"), Some(&json!(12345678)));
+        assert_eq!(tap.get("cpu_cores"), Some(&json!(0)));
+        assert_eq!(tap["persona"]["source"], "manual");
+
+        // 手填核数：不动核数，不走槽位
+        let mut data = Map::new();
+        data.insert("name".into(), json!("mac-manual-cores"));
+        data.insert("platform".into(), json!("macos"));
+        data.insert("cpu_cores".into(), json!(24));
+        let tap = create_tap(&data).unwrap();
+        assert_eq!(tap.get("cpu_cores"), Some(&json!(24)));
+        assert_eq!(tap["persona"]["source"], "auto");
+
+        // 量测查重换种子守卫：种子对得上才换；换后旧种子再换被拒
+        assert!(reseed_tap(&first_id, first_seed, first_seed + 2));
+        assert_eq!(
+            get_tap(&first_id).unwrap().get("seed"),
+            Some(&json!(first_seed + 2))
+        );
+        assert!(!reseed_tap(&first_id, first_seed, first_seed + 4));
+        // 非 mac-slot 环境不许换
+        let manual_id = tap.get("id").unwrap().as_str().unwrap().to_string();
+        let manual_seed = tap.get("seed").unwrap().as_i64().unwrap();
+        assert!(!reseed_tap(&manual_id, manual_seed, manual_seed + 2));
+
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

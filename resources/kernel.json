@@ -6,6 +6,10 @@
  "size": 209165826,
  "sources": [
   {
+   "name": "CilantroTab 镜像",
+   "url": "https://dl.cilantrotab.xyz/{file}"
+  },
+  {
    "name": "GitHub 直连",
    "url": "https://github.com/CilantroPU/CilantroTab-Kernel/releases/download/150.0.7871.186/{file}"
   },
@@ -30,19 +34,17 @@
   },
   "macos-arm64": {
    "file": "fingerprint-chromium-150.0.7871.186-macos-arm64.zip",
-   "sha256": "",
-   "size": 0,
+   "sha256": "90e0fcb500788a8ed4201372e2974ec6eaa99e5eb44d6bce4f772df5b556a905",
+   "size": 156367378,
    "exe_name": "Chromium",
-   "kind": "zip",
-   "pending": true
+   "kind": "zip"
   },
   "macos-x64": {
    "file": "fingerprint-chromium-150.0.7871.186-macos-x64.zip",
-   "sha256": "",
-   "size": 0,
+   "sha256": "27bf6315bb3d66a19c29ad5816dc1d0a6ae68720b079009951d0281e0cd461b5",
+   "size": 170366725,
    "exe_name": "Chromium",
-   "kind": "zip",
-   "pending": true
+   "kind": "zip"
   },
   "linux": {
    "file": "fingerprint-chromium-150.0.7871.186-linux-x64.tar.xz",

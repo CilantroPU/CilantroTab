@@ -198,7 +198,7 @@ async function refreshKernel() {
       const note = st.note ? `（${tBackend(st.note)}）` : "";
       $("#btnDlStop").classList.toggle("hidden", st.status !== "downloading");
       txt.textContent = st.status === "downloading"
-        ? t("dlFrom", { src: st.source, a: fmtMB(st.received), b: fmtMB(st.total), pct: pct.toFixed(0) }) + spd + eta + note
+        ? t("dlFrom", { src: tSource(st.source), a: fmtMB(st.received), b: fmtMB(st.total), pct: pct.toFixed(0) }) + spd + eta + note
         : (st.status === "verifying" ? t("dlVerifying") : t("dlExtracting"));
       if (!kernelTimer) kernelTimer = setInterval(refreshKernel, 800);
     } else {
@@ -223,7 +223,7 @@ function showSourcePicker() {
   list.innerHTML = (kernelInfo.sources || []).map(function (name, i) {
     const checked = (last ? name === last : i === 0) ? " checked" : "";
     const badge = name === last ? ' <span class="muted small">(' + esc(t("dlLastUsed")) + ")</span>" : "";
-    return '<label class="source-row"><input type="radio" name="dlSource" value="' + esc(name) + '"' + checked + "> " + esc(name) + badge + "</label>";
+    return '<label class="source-row"><input type="radio" name="dlSource" value="' + esc(name) + '"' + checked + "> " + esc(tSource(name)) + badge + "</label>";
   }).join("");
   $("#sourceModal").classList.remove("hidden");
   return new Promise(function (resolve) { _srcResolve = resolve; });
@@ -282,7 +282,7 @@ async function refreshSingbox() {
     const note = st.note ? `（${tBackend(st.note)}）` : "";
     txt.textContent =
       st.phase === "checking" ? t("sbCheckingLatest") :
-      st.phase === "downloading" ? t("dlFrom", { src: st.source, a: fmtMB(st.downloaded), b: fmtMB(st.total), pct: pct.toFixed(0) }) + spd + note :
+      st.phase === "downloading" ? t("dlFrom", { src: tSource(st.source), a: fmtMB(st.downloaded), b: fmtMB(st.total), pct: pct.toFixed(0) }) + spd + note :
       st.phase === "verifying" ? t("sbVerifying") :
       t("sbInstalled", { v: st.version });
   } else {

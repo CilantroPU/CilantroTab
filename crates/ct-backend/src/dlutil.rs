@@ -52,7 +52,7 @@ pub fn download(
 ) -> Result<u64, DlError> {
     let mut received: u64 = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     if total_expected > 0 && received > total_expected {
-        let _ = std::fs::remove_file(part);
+        remove_part_and_meta(part);
         received = 0;
     }
     let client = reqwest::blocking::Client::builder()
@@ -151,21 +151,37 @@ fn meta_path(part: &Path) -> std::path::PathBuf {
     std::path::PathBuf::from(s)
 }
 
+/// 丢弃下载残片时连带删位图：只删 .part 留下全 1 位图的话，下次分段
+/// 下载会把稀疏零文件当已下完，哈希永远不过、切源也救不回来。
+/// 哈希/大小校验失败、残片超长等「整文件作废」路径都走这里。
+pub fn remove_part_and_meta(part: &Path) {
+    let _ = std::fs::remove_file(part);
+    let _ = std::fs::remove_file(meta_path(part));
+}
+
 fn save_meta(part: &Path, total: u64, done: &[bool]) {
     let bits: String = done.iter().map(|d| if *d { '1' } else { '0' }).collect();
     let _ = std::fs::write(meta_path(part), format!("{} {} {}", total, SEG_CHUNK, bits));
 }
 
 fn load_meta(part: &Path, total: u64, nchunks: usize) -> Vec<bool> {
-    if let Ok(text) = std::fs::read_to_string(meta_path(part)) {
-        let f: Vec<&str> = text.split_whitespace().collect();
-        if f.len() == 3 && f[0].parse::<u64>().ok() == Some(total)
-            && f[1].parse::<u64>().ok() == Some(SEG_CHUNK) && f[2].len() == nchunks {
-            return f[2].chars().map(|c| c == '1').collect();
+    let len = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    // 位图只在 .part 还在且长度与预分配一致时可信；.part 已被丢弃
+    // （如旧版哈希失败只删 .part）时残留位图作废，否则会毒化续传。
+    if len == total {
+        if let Ok(text) = std::fs::read_to_string(meta_path(part)) {
+            let f: Vec<&str> = text.split_whitespace().collect();
+            if f.len() == 3 && f[0].parse::<u64>().ok() == Some(total)
+                && f[1].parse::<u64>().ok() == Some(SEG_CHUNK) && f[2].len() == nchunks {
+                return f[2].chars().map(|c| c == '1').collect();
+            }
         }
     }
-    // 无位图：旧单连接前缀折算，完整落入文件长度的块视为完成。
-    let len = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
+    // 无可信位图：旧单连接前缀折算，完整落入文件长度的块视为完成；
+    // 残片超长不是合法前缀，整文件不认。
+    if len > total {
+        return vec![false; nchunks];
+    }
     (0..nchunks).map(|i| {
         let end = ((i as u64 + 1) * SEG_CHUNK).min(total);
         end <= len
@@ -365,6 +381,42 @@ mod tests {
         let n = download_segmented(&url, &part, data.len() as u64, &mut |_, _, _| {}, false, "t", &cancel).unwrap();
         assert_eq!(n, data.len() as u64);
         assert_eq!(std::fs::read(&part).unwrap(), data);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn hash_failure_does_not_poison_resume() {
+        // 坏源与好源同大小、内容不同：坏文件下完哈希必不过。
+        let good: Vec<u8> = (0..(9 * 1024 * 1024 + 123)).map(|i| (i % 251) as u8).collect();
+        let bad: Vec<u8> = good.iter().map(|b| b.wrapping_add(1)).collect();
+        let bad_url = range_server(bad);
+        let good_url = range_server(good.clone());
+        let dir = std::env::temp_dir().join(format!("ct-dl-poison-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let part = dir.join("f.bin.part");
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let total = good.len() as u64;
+        // 期望哈希按好文件算（写临时文件取 sha256_of）。
+        let want_path = dir.join("want.bin");
+        std::fs::write(&want_path, &good).unwrap();
+        let want_sha = crate::util::sha256_of(&want_path);
+
+        // 1) 坏源下载完成 → 哈希不符 → 按 kernel.rs 路径丢弃残片+位图。
+        download_segmented(&bad_url, &part, total, &mut |_, _, _| {}, false, "t", &cancel).unwrap();
+        assert_ne!(crate::util::sha256_of(&part), want_sha);
+        remove_part_and_meta(&part);
+        assert!(!part.exists());
+        assert!(!meta_path(&part).exists());
+        // 2) 切好源重下：必须真拉数据并通过哈希。
+        download_segmented(&good_url, &part, total, &mut |_, _, _| {}, false, "t", &cancel).unwrap();
+        assert_eq!(crate::util::sha256_of(&part), want_sha);
+        assert_eq!(std::fs::read(&part).unwrap(), good);
+
+        // 3) 旧毒化残留模拟：全 1 位图还在、.part 被单独删掉，
+        //    重下也必须真拉数据，不能拿稀疏零文件充数。
+        save_meta(&part, total, &vec![true; ((total + SEG_CHUNK - 1) / SEG_CHUNK) as usize]);
+        std::fs::remove_file(&part).unwrap();
+        download_segmented(&good_url, &part, total, &mut |_, _, _| {}, false, "t", &cancel).unwrap();
+        assert_eq!(std::fs::read(&part).unwrap(), good);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

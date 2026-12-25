@@ -58,14 +58,16 @@ pub struct MeasureQueue {
     inner: Mutex<(HashSet<String>, VecDeque<String>)>,
     alive: std::sync::atomic::AtomicBool,
     local_base: String,
+    launcher: Arc<Launcher>,
 }
 
 impl MeasureQueue {
-    fn new(local_base: String) -> Self {
+    fn new(local_base: String, launcher: Arc<Launcher>) -> Self {
         MeasureQueue {
             inner: Mutex::new((HashSet::new(), VecDeque::new())),
             alive: std::sync::atomic::AtomicBool::new(false),
             local_base,
+            launcher,
         }
     }
 
@@ -118,56 +120,84 @@ impl MeasureQueue {
     }
 
     fn measure_one(&self, tap_id: &str) {
-        let tap = match store::get_tap(tap_id) {
-            Some(t) => t,
-            None => return,
-        };
-        let tap_obj = tap.as_object().cloned().unwrap_or_default();
-        let p = tap_obj.get("persona").cloned().unwrap_or(Value::Null);
-        if p.get("status").and_then(|v| v.as_str()) != Some("checking") {
-            return;
-        }
-        let seed0 = tap_obj.get("seed").cloned().unwrap_or(Value::Null);
-        let src = {
-            let s = str_or(p.get("source").unwrap_or(&Value::Null), "");
-            if s.is_empty() { "measured".to_string() } else { s }
-        };
-        let base = if self.local_base.is_empty() {
-            "http://127.0.0.1:60606/".to_string()
-        } else {
-            self.local_base.clone()
-        };
-        let sig = persona::measure_tap(&tap_obj, &base).ok();
-        let cur = match store::get_tap(tap_id) {
-            Some(t) => t,
-            None => return,
-        };
-        let cur_obj = cur.as_object().cloned().unwrap_or_default();
-        let cur_p = cur_obj.get("persona").cloned().unwrap_or(Value::Null);
-        if cur_obj.get("seed").cloned().unwrap_or(Value::Null) == seed0
-            && cur_p.get("status").and_then(|v| v.as_str()) == Some("checking")
-        {
-            let rec = match sig {
-                Some(s) => json!({
-                    "gpu": s.get("gpu").cloned().unwrap_or(Value::Null),
-                    "mem": s.get("mem").cloned().unwrap_or(Value::Null),
-                    "audio": s.get("audio").cloned().unwrap_or(Value::Null),
-                    "cores": s.get("cores").cloned().unwrap_or(Value::Null),
-                    "source": src,
-                    "status": "ready",
-                    "since": now_ts(),
-                }),
-                None => json!({
-                    "gpu": "",
-                    "mem": 0,
-                    "audio": "",
-                    "cores": 0,
-                    "source": "unmeasured",
-                    "status": "ready",
-                    "since": now_ts(),
-                }),
+        // Mac 槽位分配的环境（source=mac-slot）量测后查重：与存量撞
+        // key 就换同 GPU 档种子重测（只重抽音频维），上限 3 次重测，
+        // 且只在 checking 硬上限（10 秒）内、环境未启动时换——超限
+        // 或超容量撞车照常登记 ready，体检 collision 项会警告。
+        // 其余来源（auto/manual/edited/legacy）行为不变：量一次登记。
+        const MAX_RESEED: usize = 3;
+        let mut reseeds = 0usize;
+        loop {
+            let tap = match store::get_tap(tap_id) {
+                Some(t) => t,
+                None => return,
             };
-            store::set_persona(tap_id, Some(rec));
+            let tap_obj = tap.as_object().cloned().unwrap_or_default();
+            let p = tap_obj.get("persona").cloned().unwrap_or(Value::Null);
+            if p.get("status").and_then(|v| v.as_str()) != Some("checking") {
+                return;
+            }
+            let seed0 = tap_obj.get("seed").cloned().unwrap_or(Value::Null);
+            let src = {
+                let s = str_or(p.get("source").unwrap_or(&Value::Null), "");
+                if s.is_empty() { "measured".to_string() } else { s }
+            };
+            let since = crate::util::py_int_or0(p.get("since").unwrap_or(&Value::Null));
+            let base = if self.local_base.is_empty() {
+                "http://127.0.0.1:60606/".to_string()
+            } else {
+                self.local_base.clone()
+            };
+            let sig = persona::measure_tap(&tap_obj, &base).ok();
+            if src == "mac-slot" && reseeds < MAX_RESEED {
+                if let Some(s) = &sig {
+                    let within_deadline =
+                        since == 0 || now_ts() - since <= persona::CHECK_DEADLINE;
+                    if within_deadline && !self.launcher.is_running(tap_id) {
+                        let all = store::list_taps();
+                        if persona::mac_sig_collides(&all, tap_id, s) {
+                            let seed_i = crate::util::py_int_or0(&seed0);
+                            let new_seed = persona::mac_reseed(&all, seed_i % 2);
+                            if store::reseed_tap(tap_id, seed_i, new_seed) {
+                                reseeds += 1;
+                                continue;
+                            }
+                        }
+                    }
+                }
+            }
+            let cur = match store::get_tap(tap_id) {
+                Some(t) => t,
+                None => return,
+            };
+            let cur_obj = cur.as_object().cloned().unwrap_or_default();
+            let cur_p = cur_obj.get("persona").cloned().unwrap_or(Value::Null);
+            if cur_obj.get("seed").cloned().unwrap_or(Value::Null) == seed0
+                && cur_p.get("status").and_then(|v| v.as_str()) == Some("checking")
+            {
+                let rec = match sig {
+                    Some(s) => json!({
+                        "gpu": s.get("gpu").cloned().unwrap_or(Value::Null),
+                        "mem": s.get("mem").cloned().unwrap_or(Value::Null),
+                        "audio": s.get("audio").cloned().unwrap_or(Value::Null),
+                        "cores": s.get("cores").cloned().unwrap_or(Value::Null),
+                        "source": src,
+                        "status": "ready",
+                        "since": now_ts(),
+                    }),
+                    None => json!({
+                        "gpu": "",
+                        "mem": 0,
+                        "audio": "",
+                        "cores": 0,
+                        "source": "unmeasured",
+                        "status": "ready",
+                        "since": now_ts(),
+                    }),
+                };
+                store::set_persona(tap_id, Some(rec));
+            }
+            return;
         }
     }
 }
@@ -1980,12 +2010,12 @@ pub fn new_state(port: u16) -> Arc<AppState> {
         ui_lang: Mutex::new("zh".to_string()),
         ui_theme: Mutex::new(None),
         web_dir: paths::resource_dir().join("web"),
-        launcher,
+        launcher: launcher.clone(),
         proxy_mgr,
         singbox_mgr: Arc::new(SingboxManager::new()),
         singbox_updater: Arc::new(updates::SingboxUpdater::new()),
         candidates: Mutex::new(candidates),
-        measure: Arc::new(MeasureQueue::new(local_base.clone())),
+        measure: Arc::new(MeasureQueue::new(local_base.clone(), launcher)),
         local_base,
         port,
         check_alive: std::sync::atomic::AtomicBool::new(false),

@@ -252,7 +252,15 @@ impl SingboxManager {
             }
             self.set(&[("phase", json!("verifying"))]);
             let sha = str_or(info.get("sha256").unwrap_or(&Value::Null), "");
-            install_zip(&zip_path, &version, size, &sha)
+            let r = install_zip(&zip_path, &version, size, &sha);
+            if let Err(e) = &r {
+                // 哈希/大小不符的坏包整文件作废，连带清 .part 位图防毒化续传。
+                if e.contains("SHA256") || e.contains("大小") {
+                    let _ = std::fs::remove_file(&zip_path);
+                    dlutil::remove_part_and_meta(&part);
+                }
+            }
+            r
         })();
         match result {
             Ok(v) => self.set(&[

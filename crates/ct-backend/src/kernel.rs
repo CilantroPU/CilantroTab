@@ -499,7 +499,8 @@ impl KernelMgr {
             self.set_state(&[("status", json!("verifying"))]);
             let want_sha = str_or(entry.get("sha256").unwrap_or(&Value::Null), "");
             if crate::util::sha256_of(&part) != want_sha {
-                let _ = std::fs::remove_file(&part);
+                // 连带删位图，否则残留全 1 位图会毒化下一源的续传。
+                crate::dlutil::remove_part_and_meta(&part);
                 last_err = format!("{}：SHA256 校验不通过，已丢弃该文件", name);
                 continue;
             }

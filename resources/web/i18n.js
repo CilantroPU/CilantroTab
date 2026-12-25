@@ -30,7 +30,7 @@ const I18N = {
     kernelDlTitle: "下载浏览器内核",
     kernelDlBody: "Chromium {v}，约 {size}，所有环境共用。\n下载线路：CilantroTab 镜像 / GitHub 直连 / 公共镜像，可自选。\n低速自动切换下载源；校验 SHA256 通过才会安装。",
     sbDlTitle: "下载 sing-box 内核",
-    sbDlBody: "sing-box {v}{size}，所有环境的代理共用。\n下载线路：CilantroTab 镜像 / GitHub 直连 / 公共镜像，可自选。\n低速自动切换下载源；校验 SHA256 通过才会安装。",
+    sbDlBody: "sing-box {v}{size}，所有环境的代理共用。\n下载源：GitHub 直连，低速自动切换公共镜像（gh-proxy / ghfast）。\n校验 SHA256 通过才会安装。",
     sbLatestFallback: "官方最新版",
     importingKernel: "正在校验并安装导入的内核包…", kernelImported: "内核导入成功",
     importingSb: "正在校验并安装导入的 sing-box 包…", sbImported: "sing-box 导入成功",
@@ -174,7 +174,7 @@ const I18N = {
     kernelDlTitle: "Download Browser Kernel",
     kernelDlBody: "Chromium {v}, about {size}, shared by all profiles.\nSources: CilantroTab mirror / GitHub direct / public mirrors, your choice.\nSlow sources are switched automatically; SHA256 must pass before install.",
     sbDlTitle: "Download sing-box Kernel",
-    sbDlBody: "sing-box {v}{size}, shared by all profiles' proxies.\nSources: CilantroTab mirror / GitHub direct / public mirrors, your choice.\nSlow sources are switched automatically; SHA256 must pass before install.",
+    sbDlBody: "sing-box {v}{size}, shared by all profiles' proxies.\nSource: GitHub direct; slow downloads switch to public mirrors (gh-proxy / ghfast) automatically.\nSHA256 must pass before install.",
     sbLatestFallback: "latest official",
     importingKernel: "Verifying and installing the imported kernel package…", kernelImported: "Kernel imported",
     importingSb: "Verifying and installing the imported sing-box package…", sbImported: "sing-box imported",
@@ -308,6 +308,16 @@ function tBackend(s) {
   if (_lang === "zh" || !s) return s;
   if (s === I18N.zh.noteSwitched) return I18N.en.noteSwitched;
   return s;
+}
+
+/* 下载线路名显示映射：清单/后端给的是中文名（兼容老客户端不改结构），
+   英文界面只换显示文字，传回后端的仍是原名。未知名字原样显示。 */
+function tSource(name) {
+  if (_lang === "zh" || !name) return name;
+  if (name === "CilantroTab 镜像") return "CilantroTab mirror";
+  if (name === "GitHub 直连") return "GitHub direct";
+  if (name.indexOf("公共镜像") === 0) return "Public mirror" + name.slice("公共镜像".length);
+  return name;
 }
 
 function applyI18n() {

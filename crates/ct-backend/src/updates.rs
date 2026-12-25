@@ -405,11 +405,16 @@ impl SingboxUpdater {
             }
             let actual = std::fs::metadata(&zip_path).map(|m| m.len() as i64).unwrap_or(0);
             if actual != size {
+                // 坏包整文件作废：删包并连带清 .part 位图，下次重下不被毒化。
+                let _ = std::fs::remove_file(&zip_path);
+                dlutil::remove_part_and_meta(&part);
                 return Err("下载大小与官方不一致，已放弃".to_string());
             }
             self.set("verifying", "", &version);
             let want = str_or(info.get("sha256").unwrap_or(&Value::Null), "");
             if crate::util::sha256_of(&zip_path) != want {
+                let _ = std::fs::remove_file(&zip_path);
+                dlutil::remove_part_and_meta(&part);
                 return Err("SHA256 校验不通过，已放弃".to_string());
             }
             let exe_name = if cfg!(target_os = "windows") {
