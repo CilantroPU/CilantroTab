@@ -58,6 +58,7 @@
       <div id="dlWrap" class="hidden">
         <div class="progress"><div id="dlBar"></div></div>
         <div id="dlText" class="muted small"></div>
+        <button id="btnDlStop" type="button" class="hidden" data-i18n="dlStop"></button>
       </div>
       <div id="kernelErr" class="error hidden"></div>
     </section>
@@ -848,10 +849,23 @@
   <div class="modal-card confirm-card">
     <h2 id="cfTitle"></h2>
     <div id="cfBody" class="cf-body"></div>
+    <label id="cfRememberRow" class="source-row hidden"><input type="checkbox" id="cfRemember"> <span data-i18n="rememberChoice"></span></label>
     <div class="row end">
       <button id="cfCancel" type="button" data-i18n="cancel"></button>
       <button id="cfTray" type="button" class="primary hidden"></button>
       <button id="cfOk" type="button" class="primary" data-i18n="ok"></button>
+    </div>
+  </div>
+</div>
+
+<div id="sourceModal" class="modal hidden">
+  <div class="modal-card confirm-card">
+    <h2 data-i18n="dlSourceTitle"></h2>
+    <div id="sourceBody" class="cf-body"></div>
+    <div id="sourceList"></div>
+    <div class="row end">
+      <button id="btnSourceCancel" type="button" data-i18n="cancel"></button>
+      <button id="btnSourceOk" type="button" class="primary" data-i18n="dlStart"></button>
     </div>
   </div>
 </div>

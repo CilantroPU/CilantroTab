@@ -1435,6 +1435,10 @@ fn h_internal_window(st: &AppState, kind: AuthKind, body: &Map<String, Value>) -
             ok(json!({}))
         }
         "supports_tray" => ok(json!({ "available": cfg!(target_os = "windows") })),
+        "tray_lang" => {
+            ctl.set_tray_lang(&str_or(field("lang"), "zh"));
+            ok(json!({}))
+        }
         "toggle_maximize" => {
             let m = ctl.toggle_maximize();
             ok(json!({ "maximized": m }))
@@ -1559,8 +1563,14 @@ async fn dispatch(
                 ok(json!({ "opened": true }))
             }
         }
+        ("/api/kernel/download/stop", _) if post => {
+            kernel::manager().stop_download();
+            ok(kernel::manager().status())
+        }
         ("/api/kernel/download", _) if post => {
-            let started = kernel::manager().start_download(None);
+            let src = parsed(&body).ok()
+                .and_then(|b| b.get("source").and_then(|v| v.as_str()).map(|x| x.to_string()));
+            let started = kernel::manager().start_download_from(None, src);
             let mut data = kernel::manager().status();
             if let Some(o) = data.as_object_mut() {
                 o.insert("started".into(), json!(started));

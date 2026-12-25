@@ -81,10 +81,12 @@ $("#themeToggle").addEventListener("click", () => {
 /* ---------------- 语言（右下角圆形按钮，主题按钮上方） ---------------- */
 applyI18n();
 fetch("/api/ui-lang", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lang: getLang() }) }).catch(() => {});
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.set_tray_lang) window.pywebview.api.set_tray_lang(getLang());
 $("#langToggle").addEventListener("click", () => {
   setLang(getLang() === "zh" ? "en" : "zh", () => {
     refreshKernel(); refreshSingbox(); renderTaps(); refreshUpdates(); refreshApiToken();
     labelPlatformOptions();
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.set_tray_lang) window.pywebview.api.set_tray_lang(getLang());
   });
 });
 
@@ -112,6 +114,12 @@ const EDIT_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" s
 const DEL_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
 
 /* ---------------- 通用 ---------------- */
+function fmtEta(sec) {
+  sec = Math.max(1, Math.round(sec));
+  if (sec < 60) return sec + "s";
+  if (sec < 3600) return Math.round(sec / 60) + "min";
+  return (sec / 3600).toFixed(1) + "h";
+}
 function fmtSpeed(bps) {
   if (!bps) return "";
   if (bps >= 1048576) return (bps / 1048576).toFixed(1) + " MB/s";
@@ -120,7 +128,7 @@ function fmtSpeed(bps) {
 
 /* 自绘确认弹窗（与主界面同风格）：showConfirm({title, body, okText, cancelText}) -> Promise<boolean> */
 let _cfResolve = null;
-function showConfirm({ title, body, okText, cancelText, danger, hideCancel, trayText }) {
+function showConfirm({ title, body, okText, cancelText, danger, hideCancel, trayText, remember }) {
   // 保留已经打开的确认框，避免关闭操作覆盖未完成的用户选择。
   if (_cfResolve) return Promise.resolve(false);
   $("#cfTitle").textContent = title;
@@ -132,6 +140,8 @@ function showConfirm({ title, body, okText, cancelText, danger, hideCancel, tray
   const cfCancel = $("#cfCancel");
   cfCancel.textContent = cancelText || t("cancel");
   cfCancel.style.display = hideCancel ? "none" : "";
+  $("#cfRememberRow").classList.toggle("hidden", !remember);
+  $("#cfRemember").checked = false;
   const cfTray = $("#cfTray");
   cfTray.textContent = trayText || "";
   cfTray.classList.toggle("hidden", !trayText);
@@ -173,7 +183,7 @@ async function refreshKernel() {
     toast(t("kernelDone"));
   }
   kernelPrevStatus = st.status;
-  kernelInfo = { version: st.version, size: st.size, sources: st.sources };
+  kernelInfo = { version: st.version, size: st.size, sources: st.sources, last_source: st.last_source || "" };
   $("#kernelBox").classList.toggle("hidden", st.installed && !busy && !kernelBoxOpen);
   // st.version 为空 = 清单无本平台可用内核，下载按钮禁用（手动导入仍可用）。
   $("#btnDownload").disabled = busy || !st.version;
@@ -184,13 +194,16 @@ async function refreshKernel() {
       const pct = st.total ? Math.min(100, (st.received / st.total) * 100) : 0;
       bar.style.width = pct.toFixed(1) + "%";
       const spd = st.speed ? ` · ${fmtSpeed(st.speed)}` : "";
+      const eta = (st.speed && st.total > st.received) ? " · " + t("dlEta", { t: fmtEta((st.total - st.received) / st.speed) }) : "";
       const note = st.note ? `（${tBackend(st.note)}）` : "";
+      $("#btnDlStop").classList.toggle("hidden", st.status !== "downloading");
       txt.textContent = st.status === "downloading"
-        ? t("dlFrom", { src: st.source, a: fmtMB(st.received), b: fmtMB(st.total), pct: pct.toFixed(0) }) + spd + note
+        ? t("dlFrom", { src: st.source, a: fmtMB(st.received), b: fmtMB(st.total), pct: pct.toFixed(0) }) + spd + eta + note
         : (st.status === "verifying" ? t("dlVerifying") : t("dlExtracting"));
       if (!kernelTimer) kernelTimer = setInterval(refreshKernel, 800);
     } else {
-      wrap.classList.add("hidden");
+      if (st.status === "stopped") { wrap.classList.remove("hidden"); txt.textContent = t("dlStopped"); $("#btnDlStop").classList.add("hidden"); }
+      else wrap.classList.add("hidden");
       if (kernelTimer) { clearInterval(kernelTimer); kernelTimer = null; }
       if (st.status === "error") { err.textContent = t("dlFailed", { e: st.error }); err.classList.remove("hidden"); }
       else err.classList.add("hidden");
@@ -202,17 +215,39 @@ $("#kernelPill").addEventListener("click", () => {
   kernelBoxOpen = !kernelBoxOpen;
   refreshKernel();
 });
+let _srcResolve = null;
+function showSourcePicker() {
+  const list = $("#sourceList");
+  $("#sourceBody").textContent = t("dlSourceBody", { v: kernelInfo.version, size: fmtMB(kernelInfo.size) });
+  const last = kernelInfo.last_source || "";
+  list.innerHTML = (kernelInfo.sources || []).map(function (name, i) {
+    const checked = (last ? name === last : i === 0) ? " checked" : "";
+    const badge = name === last ? ' <span class="muted small">(' + esc(t("dlLastUsed")) + ")</span>" : "";
+    return '<label class="source-row"><input type="radio" name="dlSource" value="' + esc(name) + '"' + checked + "> " + esc(name) + badge + "</label>";
+  }).join("");
+  $("#sourceModal").classList.remove("hidden");
+  return new Promise(function (resolve) { _srcResolve = resolve; });
+}
+function _srcDone(v) {
+  $("#sourceModal").classList.add("hidden");
+  if (_srcResolve) { _srcResolve(v); _srcResolve = null; }
+}
+$("#btnSourceCancel").addEventListener("click", () => _srcDone(null));
+$("#btnSourceOk").addEventListener("click", () => {
+  const sel = document.querySelector('input[name="dlSource"]:checked');
+  _srcDone(sel ? sel.value : null);
+});
 $("#btnDownload").addEventListener("click", async () => {
-  const ok = await showConfirm({
-    title: t("kernelDlTitle"),
-    body: t("kernelDlBody", { v: kernelInfo.version, size: fmtMB(kernelInfo.size) }),
-  });
-  if (!ok) return;
+  const source = await showSourcePicker();
+  if (!source) return;
   try {
-    await api("/api/kernel/download", { method: "POST", body: "{}" });
+    await api("/api/kernel/download", { method: "POST", body: JSON.stringify({ source: source }) });
     if (!kernelTimer) kernelTimer = setInterval(refreshKernel, 800);
     refreshKernel();
   } catch (e) { toast(e.message); }
+});
+$("#btnDlStop").addEventListener("click", async () => {
+  try { await api("/api/kernel/download/stop", { method: "POST", body: "{}" }); } catch (e) { toast(e.message); }
 });
 
 async function importKernelFile(file) {
@@ -1567,11 +1602,15 @@ async function ctRequestClose() {
       await confirmAndQuit();
       return;
     }
+    const remembered = localStorage.getItem("ct-close-choice");
+    if (remembered === "tray") { if (a && a.hide_to_tray) a.hide_to_tray(); return; }
+    if (remembered === "quit") { await confirmAndQuit(); return; }
     const running = await runningTapsForQuit();
     const body = running.length
       ? t("closeChoiceRunningBody", { n: running.length, list: running.map(e => "· #" + (e.num || "?") + " " + e.name).join("\n") })
       : t("closeChoiceBody");
-    const choice = await showConfirm({ title: t("closeChoiceTitle"), body, okText: t("quitOk"), cancelText: t("cancel"), trayText: t("minimizeToTray"), danger: true });
+    const choice = await showConfirm({ title: t("closeChoiceTitle"), body, okText: t("quitOk"), cancelText: t("cancel"), trayText: t("minimizeToTray"), danger: true, remember: true });
+    if (choice && $("#cfRemember").checked) localStorage.setItem("ct-close-choice", choice === "tray" ? "tray" : "quit");
     if (choice === "tray") {
       if (a && a.hide_to_tray) { a.hide_to_tray(); return; }
       return;

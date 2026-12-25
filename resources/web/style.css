@@ -618,3 +618,4 @@ body.mac .tb-btns { display: none; }
    padding-top 9px 使其中心落在 21px，即标题栏垂直中点；
    红绿灯在左上，品牌横向不重叠。 */
 body.mac #titlebar { padding-left: 84px; flex: 0 0 42px; padding-top: 9px; align-items: start; }
+.source-row { display: block; padding: 8px 4px; cursor: pointer; }

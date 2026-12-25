@@ -42,6 +42,10 @@ use tauri_plugin_dialog::DialogExt;
 
 mod wincl;
 
+#[cfg(target_os = "windows")]
+static TRAY_ITEMS: std::sync::Mutex<Option<(tauri::menu::MenuItem<tauri::Wry>, tauri::menu::MenuItem<tauri::Wry>, tauri::menu::MenuItem<tauri::Wry>)>> =
+    std::sync::Mutex::new(None);
+
 /// 页面脚本运行前注入的垫片：定义与现版同名的 window.pywebview.api，
 /// 实现全部转发到后端内部窗口端点。页面（现版 web/ 一字未改）据此
 /// 显示标题栏并驱动窗口控制；拖动区（.pywebview-drag-region）在
@@ -72,6 +76,7 @@ const SHIM: &str = r##"
     minimize: function () { call("minimize"); },
     hide_to_tray: function () { call("hide_to_tray"); },
     supports_tray: function () { return call("supports_tray").then(function (d) { return !!(d && d.available); }); },
+    set_tray_lang: function (lang) { call("tray_lang", { lang: lang }); },
     toggle_maximize: function () { return call("toggle_maximize"); },
     close: function () { call("close"); },
     quit_app: function () { call("quit"); },
@@ -139,6 +144,23 @@ impl ct_backend::wctl::WindowControl for TauriWindowControl {
             #[cfg(not(target_os = "windows"))]
             let _ = w.minimize();
         }
+    }
+
+    fn set_tray_lang(&self, lang: &str) {
+        #[cfg(target_os = "windows")]
+        if let Some((show, ask, quit)) = TRAY_ITEMS.lock().unwrap().as_ref() {
+            if lang == "en" {
+                let _ = show.set_text("Open CilantroTab");
+                let _ = ask.set_text("Ask every time on close");
+                let _ = quit.set_text("Quit");
+            } else {
+                let _ = show.set_text("打开 CilantroTab");
+                let _ = ask.set_text("关闭时每次询问");
+                let _ = quit.set_text("退出");
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = lang;
     }
 
     fn toggle_maximize(&self) -> bool {
@@ -320,8 +342,10 @@ fn main() {
             #[cfg(target_os = "windows")]
             {
                 let show = MenuItem::with_id(app, "show", "打开 CilantroTab", true, None::<&str>)?;
+                let ask = MenuItem::with_id(app, "ask", "关闭时每次询问", true, None::<&str>)?;
                 let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-                let menu = Menu::with_items(app, &[&show, &quit])?;
+                let menu = Menu::with_items(app, &[&show, &ask, &quit])?;
+                *TRAY_ITEMS.lock().unwrap() = Some((show.clone(), ask.clone(), quit.clone()));
                 let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                     .menu(&menu)
                     .show_menu_on_left_click(false)
@@ -332,6 +356,9 @@ fn main() {
                                     let _ = w.show();
                                     let _ = w.unminimize();
                                     let _ = w.set_focus();
+                                }
+                                "ask" => {
+                                    let _ = w.eval("try{localStorage.removeItem('ct-close-choice')}catch(e){}");
                                 }
                                 "quit" => {
                                     let _ = w.show();

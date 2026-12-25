@@ -272,6 +272,7 @@ pub struct KernelMgr {
     pub manifest: RwLock<Value>,
     state: Arc<Mutex<Map<String, Value>>>,
     thread_alive: std::sync::atomic::AtomicBool,
+    cancel: Arc<std::sync::atomic::AtomicBool>,
 }
 
 static MGR: std::sync::OnceLock<Arc<KernelMgr>> = std::sync::OnceLock::new();
@@ -298,11 +299,25 @@ pub fn manager() -> Arc<KernelMgr> {
             manifest: RwLock::new(manifest),
             state: Arc::new(Mutex::new(st)),
             thread_alive: std::sync::atomic::AtomicBool::new(false),
+            cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         mgr.refresh_remote_manifest();
         mgr
     })
     .clone()
+}
+
+/// 上次成功下载线路（记住为默认）。
+pub fn last_source() -> String {
+    read_json(&paths::app_home().join("kernel-source.json"))
+        .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(|x| x.to_string()))
+        .unwrap_or_default()
+}
+fn save_last_source(name: &str) {
+    let _ = std::fs::write(
+        paths::app_home().join("kernel-source.json"),
+        json!({ "name": name }).to_string(),
+    );
 }
 
 impl KernelMgr {
@@ -367,6 +382,7 @@ impl KernelMgr {
         out.insert("installed_version".into(), json!(installed_version()));
         out.insert("size".into(), json!(size));
         out.insert("sources".into(), Value::Array(source_names));
+        out.insert("last_source".into(), json!(last_source()));
         out.insert(
             "singbox".into(),
             json!(paths::singbox_bin()
@@ -378,21 +394,36 @@ impl KernelMgr {
 
     /// 启动下载线程；已有线程在跑返回 false。
     pub fn start_download(self: &Arc<Self>, manifest: Option<Value>) -> bool {
+        self.start_download_from(manifest, None)
+    }
+
+    /// preferred 为用户选的线路名：排第一，其余按清单顺序兜底自动切换。
+    pub fn start_download_from(
+        self: &Arc<Self>,
+        manifest: Option<Value>,
+        preferred: Option<String>,
+    ) -> bool {
         use std::sync::atomic::Ordering;
         if self.thread_alive.load(Ordering::SeqCst) {
             return false;
         }
+        self.cancel.store(false, Ordering::SeqCst);
         self.thread_alive.store(true, Ordering::SeqCst);
         let me = self.clone();
         let m = manifest.unwrap_or_else(|| self.active());
         std::thread::spawn(move || {
-            me.download_all(&m);
+            me.download_all(&m, preferred.as_deref());
             me.thread_alive.store(false, Ordering::SeqCst);
         });
         true
     }
 
-    fn download_all(&self, m: &Value) {
+    /// 停止下载：已下分段保留，再选线路可续传。
+    pub fn stop_download(&self) {
+        self.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn download_all(&self, m: &Value, preferred: Option<&str>) {
         let entry = platform_entry(m);
         let total = py_int_or0(entry.get("size").unwrap_or(&Value::Null));
         let file = str_or(entry.get("file").unwrap_or(&Value::Null), "");
@@ -408,7 +439,14 @@ impl KernelMgr {
         let _ = std::fs::create_dir_all(&dl_dir);
         let part = dl_dir.join(format!("{}.part", file));
         let mut last_err = String::new();
-        let sources = all_sources(m);
+        let mut sources = all_sources(m);
+        // 用户选的线路优先；没选则用上次成功线路。
+        let want = preferred.map(|x| x.to_string()).unwrap_or_else(last_source);
+        if !want.is_empty() {
+            sources.sort_by_key(|src| {
+                if str_or(src.get("name").unwrap_or(&Value::Null), "") == want { 0 } else { 1 }
+            });
+        }
         self.set_state(&[("note", json!(""))]);
         let n = sources.len();
         for (i, src) in sources.iter().enumerate() {
@@ -427,15 +465,24 @@ impl KernelMgr {
                 g.insert("received".into(), json!(r));
                 g.insert("speed".into(), json!(sp));
             };
-            match crate::dlutil::download(
+            match crate::dlutil::download_segmented(
                 &url,
                 &part,
                 total as u64,
                 &mut cb,
                 i < n - 1,
                 "CilantroTab",
+                &self.cancel,
             ) {
                 Ok(_) => {}
+                Err(crate::dlutil::DlError::Cancelled) => {
+                    self.set_state(&[
+                        ("status", json!("stopped")),
+                        ("speed", json!(0)),
+                        ("note", json!("已停止，可切换线路续传")),
+                    ]);
+                    return;
+                }
                 Err(e) => {
                     if e.is_too_slow() {
                         last_err = format!("{}：{}", name, e.message());
@@ -475,6 +522,7 @@ impl KernelMgr {
                 let text = serde_json::to_string(m).unwrap_or_default();
                 let _ = std::fs::write(paths::app_home().join("kernel-remote.json"), text);
             }
+            save_last_source(&name);
             self.set_state(&[("status", json!("done")), ("received", json!(total))]);
             return;
         }
