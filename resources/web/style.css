@@ -420,6 +420,7 @@ body.maximized .modal { border-radius: 0; }
   color: var(--muted); font-size: 14px; white-space: pre-line; margin-bottom: 4px;
 }
 .confirm-card .row button { min-width: 84px; }
+.confirm-card #cfTray { background: var(--panel2); color: var(--text); border-color: var(--line); }
 
 /* 高级设置折叠区 */
 .adv-toggle {

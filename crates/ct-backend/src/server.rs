@@ -1430,6 +1430,11 @@ fn h_internal_window(st: &AppState, kind: AuthKind, body: &Map<String, Value>) -
             ctl.minimize();
             ok(json!({}))
         }
+        "hide_to_tray" => {
+            ctl.hide_to_tray();
+            ok(json!({}))
+        }
+        "supports_tray" => ok(json!({ "available": cfg!(target_os = "windows") })),
         "toggle_maximize" => {
             let m = ctl.toggle_maximize();
             ok(json!({ "maximized": m }))
