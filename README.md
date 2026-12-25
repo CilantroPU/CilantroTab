@@ -7,6 +7,21 @@ A local multi-environment fingerprint browser client with **native support for m
 **Not just for humans — for AI agents too.** CilantroTab exposes a complete local API and CDP debugging access: an agent reads the API documentation once, then creates and starts profiles and takes over pages on its own — all you do is flip one switch in the sidebar.
 
 <details>
+<summary><h2>⬇️ Download</h2></summary>
+
+**v1.1.6** — pick the package for your platform:
+
+- **Windows**: [CilantroTab-v1.1.6-windows-amd64-setup.exe](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-windows-amd64-setup.exe) (installer) · [CilantroTab-v1.1.6-windows-amd64-portable.zip](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-windows-amd64-portable.zip) (portable)
+- **macOS 12.0 or later**: Apple Silicon — [CilantroTab-v1.1.6-macos-arm64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-arm64.dmg); Intel — [CilantroTab-v1.1.6-macos-x64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-x64.dmg)
+- **Linux**: [CilantroTab-v1.1.6-linux-amd64.tar.gz](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-linux-amd64.tar.gz)
+
+The fingerprint kernel matching your platform is downloaded on first run (SHA256-verified). If GitHub is slow, kernel downloads can also use the CilantroTab mirror at `dl.cilantrotab.xyz`.
+
+> Builds are unsigned. On macOS, open the app the first time with right-click → Open; on macOS 15 and later, if Gatekeeper still blocks it, go to System Settings → Privacy & Security and choose "Open Anyway". On Windows, SmartScreen may warn on first run — choose "More info → Run anyway".
+
+</details>
+
+<details>
 <summary><h2>✨ Features</h2></summary>
 
 - **Native encrypted protocols** — powered by sing-box: VLESS (incl. REALITY), AnyTLS, Hysteria2, TUIC, VMess, Trojan, Shadowsocks and more, pasted straight from share links, one independent exit per environment. Unlike most fingerprint browsers, which only accept HTTP / SOCKS5 and force you to convert nodes into local ports in a separate proxy client first
@@ -72,7 +87,7 @@ Full API documentation: [docs/API.en.md](docs/API.en.md)
 
 - **Your proxy links stay local**: stored in the local data directory, never sent to any server — this project has no server and no account system
 - **Local API off by default**: when on, a token is required and it listens on 127.0.0.1 only; the console itself uses a separate internal credential, independent of the token given to agents
-- **Zero telemetry**: nothing is collected or reported. The app's only outbound requests are update checks and downloads from official GitHub Releases (SHA256-verified), and — when Follow proxy is on — a geo lookup made through your own proxy
+- **Zero telemetry**: nothing is collected or reported. The app's only outbound requests are update checks and downloads from official GitHub Releases or the CilantroTab mirror (SHA256-verified), and — when Follow proxy is on — a geo lookup made through your own proxy
 - **Open source, verifiable**: all code is public; audit it or build it yourself instead of taking the author's word for it
 - **Caution**: exported `.cttap` packages contain your proxy links (full packages also contain login state) — treat them like passwords and don't share them publicly
 
@@ -132,15 +147,14 @@ tauri build
 
 Output: the NSIS installer and the app exe under `target\release\bundle\`. For a portable copy, place `resources\web`, `resources\kernel.json` and `resources\persona_catalog.json` next to the exe and add an empty `portable.txt`.
 
-~~**macOS** — Apple Silicon and Intel are both supported, with a separate `.dmg` per architecture (`macos-arm64` for Apple Silicon, `macos-x64` for Intel). Building from source also needs the Xcode Command Line Tools (`xcode-select --install`); each architecture builds natively:~~
+**macOS** — Apple Silicon and Intel are both supported, with a separate `.dmg` per architecture (`macos-arm64` for Apple Silicon, `macos-x64` for Intel), on macOS 12.0 or later. Building from source also needs the Xcode Command Line Tools (`xcode-select --install`); each architecture builds natively:
 
-~~cd crates/ct-app~~
+```
+cd crates/ct-app
+tauri build
+```
 
-~~tauri build~~
-
-~~Output: the app and a `.dmg` under `target/release/bundle/`. The fingerprint kernel matching your architecture is downloaded on first run (SHA256-verified); a kernel package can also be imported manually at any time.~~
-
-macOS will move to a separate branch later, supporting both Apple Silicon and Intel.
+Output: the app and a `.dmg` under `target/release/bundle/`. The fingerprint kernel matching your architecture is downloaded on first run (SHA256-verified); a kernel package can also be imported manually at any time.
 
 **Linux** — on Debian/Ubuntu, install the Tauri system libraries first:
 
@@ -152,9 +166,9 @@ tauri build
 
 Add `--no-bundle` to build just the binary, then assemble a portable copy the same way as on Windows.
 
-**GitHub Actions**: the official Windows, Linux ~~and macOS~~ builds can also be run manually from the Actions tab (`build-windows` / `build-linux` ~~ / `build-macos`~~); a manual Windows run attaches its output to the matching release.
+**GitHub Actions**: the official Windows, Linux and macOS builds can also be run manually from the Actions tab (`build-windows` / `build-linux` / `build-macos`); a manual Windows run attaches its output to the matching release.
 
-> Builds are unsigned; Windows SmartScreen may warn on first run — choose "More info → Run anyway". On macOS, open the app the first time with right-click → Open; on macOS 15 and later, if Gatekeeper still blocks it, go to System Settings → Privacy & Security and choose "Open Anyway".
+> Builds are unsigned. On macOS, open the app the first time with right-click → Open; on macOS 15 and later, if Gatekeeper still blocks it, go to System Settings → Privacy & Security and choose "Open Anyway". On Windows, SmartScreen may warn on first run — choose "More info → Run anyway".
 
 </details>
 
