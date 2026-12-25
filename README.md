@@ -12,7 +12,7 @@ A local multi-environment fingerprint browser client with **native support for m
 **v1.1.6** — pick the package for your platform:
 
 - **Windows**: [CilantroTab-v1.1.6-windows-amd64-setup.exe](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-windows-amd64-setup.exe) (installer) · [CilantroTab-v1.1.6-windows-amd64-portable.zip](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-windows-amd64-portable.zip) (portable)
-- **macOS 12.0 or later**: Apple Silicon — [CilantroTab-v1.1.6-macos-arm64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-arm64.dmg); Intel — [CilantroTab-v1.1.6-macos-x64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-x64.dmg)
+- **macOS 12 Monterey or later**: Apple Silicon — [CilantroTab-v1.1.6-macos-arm64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-arm64.dmg); Intel — [CilantroTab-v1.1.6-macos-x64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-x64.dmg)
 - **Linux**: [CilantroTab-v1.1.6-linux-amd64.tar.gz](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-linux-amd64.tar.gz)
 
 The fingerprint kernel matching your platform is downloaded on first run (SHA256-verified). If GitHub is slow, kernel downloads can also use the CilantroTab mirror at `dl.cilantrotab.xyz`.
@@ -147,7 +147,7 @@ tauri build
 
 Output: the NSIS installer and the app exe under `target\release\bundle\`. For a portable copy, place `resources\web`, `resources\kernel.json` and `resources\persona_catalog.json` next to the exe and add an empty `portable.txt`.
 
-**macOS** — Apple Silicon and Intel are both supported, with a separate `.dmg` per architecture (`macos-arm64` for Apple Silicon, `macos-x64` for Intel), on macOS 12.0 or later. Building from source also needs the Xcode Command Line Tools (`xcode-select --install`); each architecture builds natively:
+**macOS** — Apple Silicon and Intel are both supported, with a separate `.dmg` per architecture (`macos-arm64` for Apple Silicon, `macos-x64` for Intel), on macOS 12 Monterey or later. Building from source also needs the Xcode Command Line Tools (`xcode-select --install`); each architecture builds natively:
 
 ```
 cd crates/ct-app
