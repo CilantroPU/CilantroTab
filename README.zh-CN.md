@@ -12,7 +12,7 @@
 **v1.1.6**——按你的平台选包：
 
 - **Windows**：[CilantroTab-v1.1.6-windows-amd64-setup.exe](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-windows-amd64-setup.exe)（安装版）· [CilantroTab-v1.1.6-windows-amd64-portable.zip](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-windows-amd64-portable.zip)（绿色版）
-- **macOS 12.0 及以上**：Apple 芯片——[CilantroTab-v1.1.6-macos-arm64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-arm64.dmg)；Intel——[CilantroTab-v1.1.6-macos-x64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-x64.dmg)
+- **支持 macOS 12 Monterey 及更高版本**：Apple 芯片——[CilantroTab-v1.1.6-macos-arm64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-arm64.dmg)；Intel——[CilantroTab-v1.1.6-macos-x64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-x64.dmg)
 - **Linux**：[CilantroTab-v1.1.6-linux-amd64.tar.gz](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-linux-amd64.tar.gz)
 
 与本机平台匹配的指纹内核在首次运行时自动下载（SHA256 校验）。GitHub 下载慢时，内核下载也可走 CilantroTab 镜像 `dl.cilantrotab.xyz`。
@@ -147,7 +147,7 @@ tauri build
 
 输出：`target\release\bundle\` 下的 NSIS 安装版与主程序。绿色版把 `resources\web`、`resources\kernel.json`、`resources\persona_catalog.json` 放到主程序旁，再加一个空的 `portable.txt` 即可。
 
-**macOS**——Apple 芯片与 Intel 均支持，按架构分开出 `.dmg`（Apple 芯片选 `macos-arm64`，Intel 选 `macos-x64`），支持 macOS 12.0 及以上。从源码构建另需 Xcode 命令行工具（`xcode-select --install`），两个架构均在本机原生构建：
+**macOS**——Apple 芯片与 Intel 均支持，按架构分开出 `.dmg`（Apple 芯片选 `macos-arm64`，Intel 选 `macos-x64`），支持 macOS 12 Monterey 及更高版本。从源码构建另需 Xcode 命令行工具（`xcode-select --install`），两个架构均在本机原生构建：
 
 ```
 cd crates/ct-app
