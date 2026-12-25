@@ -7,6 +7,21 @@
 **不止给人用——也给 AI Agent 用。** CilantroTab 开放完整的本地 API 与 CDP 调试接入：Agent 读一遍接口文档，就能自己创建、启动环境并接管页面操作，而你只需要在侧栏打开一个开关。
 
 <details>
+<summary><h2>⬇️ 下载</h2></summary>
+
+**v1.1.6**——按你的平台选包：
+
+- **Windows**：[CilantroTab-v1.1.6-windows-amd64-setup.exe](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-windows-amd64-setup.exe)（安装版）· [CilantroTab-v1.1.6-windows-amd64-portable.zip](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-windows-amd64-portable.zip)（绿色版）
+- **macOS 12.0 及以上**：Apple 芯片——[CilantroTab-v1.1.6-macos-arm64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-arm64.dmg)；Intel——[CilantroTab-v1.1.6-macos-x64.dmg](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-macos-x64.dmg)
+- **Linux**：[CilantroTab-v1.1.6-linux-amd64.tar.gz](https://github.com/CilantroPU/CilantroTab/releases/download/v1.1.6/CilantroTab-v1.1.6-linux-amd64.tar.gz)
+
+与本机平台匹配的指纹内核在首次运行时自动下载（SHA256 校验）。GitHub 下载慢时，内核下载也可走 CilantroTab 镜像 `dl.cilantrotab.xyz`。
+
+> 构建未做代码签名。macOS 首次打开请用右键 → 打开；macOS 15 及以后若仍被 Gatekeeper 拦截，到「系统设置 → 隐私与安全性」里点「仍要打开」。Windows 首次运行可能出现 SmartScreen 提示，选「更多信息 → 仍要运行」即可。
+
+</details>
+
+<details>
 <summary><h2>✨ 特性</h2></summary>
 
 - **加密协议原生支持**：内置 sing-box 驱动，VLESS（含 REALITY）、AnyTLS、Hysteria2、TUIC、VMess、Trojan、Shadowsocks 等现代加密协议可直接粘贴分享链接使用，每个环境独立出口、互不干扰。不像常见指纹浏览器只认 HTTP / SOCKS5——用节点还要先在代理软件里转成本地端口，再逐个环境填
@@ -72,7 +87,7 @@ POST /api/taps/3/stop           → 停止环境
 
 - **节点链接存在本地**：保存在本机数据目录，不经过任何服务器——本项目没有服务器，也没有账号系统
 - **本地 API 默认关闭**：开启后必须带令牌，且只监听 `127.0.0.1`；控制台自身走独立内部凭证，与给 Agent 的令牌互不影响
-- **零遥测**：不收集、不上报任何使用数据。软件的对外请求只有三类：向 GitHub 官方检查更新、下载内核与 sing-box（均带 SHA256 校验）、以及开启「跟随代理」时经你自己的代理查询出口地理
+- **零遥测**：不收集、不上报任何使用数据。软件的对外请求只有三类：向 GitHub 官方检查更新、从 GitHub 官方或 CilantroTab 镜像下载内核与 sing-box（均带 SHA256 校验）、以及开启「跟随代理」时经你自己的代理查询出口地理
 - **开源可验**：全部代码公开，介意的话可以自行审查、自行构建，不必信任作者的口头保证
 - **提醒**：导出的 `.cttap` 环境包包含节点链接（完整包还含登录态），请像保管密码一样保管，不要公开分享
 
@@ -132,15 +147,14 @@ tauri build
 
 输出：`target\release\bundle\` 下的 NSIS 安装版与主程序。绿色版把 `resources\web`、`resources\kernel.json`、`resources\persona_catalog.json` 放到主程序旁，再加一个空的 `portable.txt` 即可。
 
-~~**macOS**——Apple 芯片与 Intel 均支持，按架构分开出 `.dmg`（Apple 芯片选 `macos-arm64`，Intel 选 `macos-x64`）。从源码构建另需 Xcode 命令行工具（`xcode-select --install`），两个架构均在本机原生构建：~~
+**macOS**——Apple 芯片与 Intel 均支持，按架构分开出 `.dmg`（Apple 芯片选 `macos-arm64`，Intel 选 `macos-x64`），支持 macOS 12.0 及以上。从源码构建另需 Xcode 命令行工具（`xcode-select --install`），两个架构均在本机原生构建：
 
-~~cd crates/ct-app~~
+```
+cd crates/ct-app
+tauri build
+```
 
-~~tauri build~~
-
-~~输出：`target/release/bundle/` 下的应用与 `.dmg`。与本机架构匹配的指纹内核在首次运行时自动下载（SHA256 校验），也可随时手动导入内核包。~~
-
-macOS 以后转移到分支发布，支持 M 芯片以及 Intel 芯片。
+输出：`target/release/bundle/` 下的应用与 `.dmg`。与本机架构匹配的指纹内核在首次运行时自动下载（SHA256 校验），也可随时手动导入内核包。
 
 **Linux**——Debian/Ubuntu 系先装 Tauri 系统库：
 
@@ -152,9 +166,9 @@ tauri build
 
 加 `--no-bundle` 只出主程序，绿色版组装方式同 Windows。
 
-**GitHub Actions**：官方 Windows、Linux ~~与 macOS~~ 构建也可在 Actions 页手动触发（`build-windows` / `build-linux` ~~ / `build-macos`~~）；手动触发的 Windows 构建会把输出挂到对应版本的 Release。
+**GitHub Actions**：官方 Windows、Linux 与 macOS 构建也可在 Actions 页手动触发（`build-windows` / `build-linux` / `build-macos`）；手动触发的 Windows 构建会把输出挂到对应版本的 Release。
 
-> 构建未做代码签名：Windows 首次运行可能出现 SmartScreen 提示，选「更多信息 → 仍要运行」即可~~；macOS 首次打开请用右键 → 打开，macOS 15 及以后若仍被 Gatekeeper 拦截，到「系统设置 → 隐私与安全性」里点「仍要打开」。~~
+> 构建未做代码签名。macOS 首次打开请用右键 → 打开；macOS 15 及以后若仍被 Gatekeeper 拦截，到「系统设置 → 隐私与安全性」里点「仍要打开」。Windows 首次运行可能出现 SmartScreen 提示，选「更多信息 → 仍要运行」即可。
 
 </details>
 
